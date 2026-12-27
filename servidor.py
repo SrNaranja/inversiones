@@ -15,6 +15,10 @@ from urllib.parse import urlsplit
 ROOT = Path(__file__).resolve().parent
 WEB = ROOT / 'web'
 VERSION = 4
+DOT_FILES = {
+    '/Instrucciones-Dot.txt': ROOT/'Instrucciones-Dot.txt',
+    '/MyInvestor-2024-03.csv': ROOT/'ejemplos'/'MyInvestor-2024-03.csv',
+}
 
 
 def check_db(conn):
@@ -160,6 +164,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path=urlsplit(self.path).path
+        if path in DOT_FILES:
+            return self.send(200,DOT_FILES[path].read_bytes(),'text/csv' if path.endswith('.csv') else 'text/plain')
         if path in ('/api/demo','/api/fondos'):
             try:
                 payload=(funds if path=='/api/fondos' else state)(self.server.db_path)

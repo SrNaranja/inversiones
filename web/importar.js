@@ -30,9 +30,155 @@ async function startImports(){
       <button data-upload="${k}">Elegir CSV</button><input hidden type="file" accept=".csv" id="file-${k}"></div>
       <textarea id="csv-${k}" spellcheck="false" autocomplete="off" placeholder="${caption}"></textarea></div>`
   }
-  function draw(saved=false){
+  const dotFile='MyInvestor-2024-03.csv'
+  const operation={COMPRA:'Compra',VENTA:'Venta',TRASPASO_ENTRADA:'Entrada por traspaso',
+    TRASPASO_SALIDA:'Salida por traspaso',DIVIDENDO:'Dividendo',COMISION:'Comisión'}
+  function monthlyEditor(){
+    return `<div id="monthly">
+      <div id="drop-zone">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 16V3m-5 5 5-5 5 5M3 15v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4"/>
+        </svg>
+        <h2>Arrastra aquí el archivo de Dot</h2>
+        <small>Un CSV mensual de fondos de MyInvestor · Hasta 1 MB</small>
+        <input hidden type="file" id="monthly-file" accept=".csv,text/csv">
+        <div><button class="primary" id="choose">Elegir archivo</button>
+        <button id="monthly-example">Probar con un ejemplo</button></div>
+      </div>
+      <aside><h2>Cómo importar el mes</h2>
+        <ol><li>Pide a Dot el CSV del mes.</li><li>Abre el archivo aquí para ver las operaciones.</li><li>Confirma los movimientos nuevos.</li></ol>
+        <a href="Instrucciones-Dot.txt" download>Instrucciones para Dot ↓</a>
+        <a href="${dotFile}" download>Ejemplo de CSV ↓</a>
+      </aside>
+    </div>
+    <p class="dot-privacy"><b>Solo datos ficticios.</b> Usa el ejemplo con identificadores XX. El histórico de prueba está separado del Resumen.</p>`
+  }
+  function bindMonthly(){
+    const zone=find('#drop-zone'), picker=find('#monthly-file')
+    find('#choose').onclick=()=>picker.click()
+    picker.onchange=()=>{
+      if(picker.files.length) loadMonthly([...picker.files])
+      picker.value=''
+    }
+    zone.ondragover=e=>{
+      e.preventDefault()
+      zone.classList.add('receiving')
+    }
+    zone.ondragleave=e=>{
+      if(!zone.contains(e.relatedTarget)) zone.classList.remove('receiving')
+    }
+    zone.ondrop=e=>{
+      e.preventDefault()
+      zone.classList.remove('receiving')
+      loadMonthly([...e.dataTransfer.files])
+    }
+    find('#monthly-example').onclick=()=>loadMonthly()
+  }
+  async function loadMonthly(files){
+    if(busy) return
+    if(Object.keys(labels).some(k=>find('#csv-'+k).value.trim())){
+      alertUser('Hay datos en las opciones avanzadas. Revísalos o pulsa Limpiar antes de abrir otro archivo.')
+      return
+    }
+    reset()
+    busy=true
+    root.inert=true
+    let value, filename
+    try{
+      if(files){
+        if(files.length!==1||!files[0].name.toLowerCase().endsWith('.csv')){
+          throw Error('Elige un único archivo CSV de movimientos. Usa «Ejemplo de CSV» para descargar una muestra.')
+        }
+        filename=files[0].name
+        if(files[0].size>1000000) throw Error('El archivo supera 1 MB. Pide a Dot únicamente el mes que quieres importar.')
+        try{
+          value=new TextDecoder('utf-8',{fatal:true}).decode(await files[0].arrayBuffer())
+        }catch{throw Error('El archivo debe ser un CSV de texto en UTF-8. Pide a Dot que lo vuelva a generar.')}
+      }else{
+        const res=await fetch(dotFile,{cache:'no-store'})
+        if(!res.ok) throw Error('No se pudo abrir el ejemplo. Recarga la página.')
+        value=await res.text()
+        filename=dotFile
+      }
+      const [header,...lines]=value.split(/\r\n?|\n/)
+      if(header!==book.examples.mov.split('\n')[0]){
+        throw Error(header===book.examples.vl.split('\n')[0]?
+          'Este archivo contiene precios. Puedes cargarlos en Opciones avanzadas.':
+          'No reconozco el formato de movimientos. Pide a Dot que use las instrucciones descargables.')
+      }
+      const data=lines.filter(s=>s.trim())
+      if(!data.length) throw Error('El archivo no contiene movimientos.')
+      const dates=data.map(s=>s.match(/^"?(\d{4}-\d{2})-\d{2}"?;/)?.[1])
+      const month=dates[0]
+      if(!month||dates.some(m=>m!==month)){
+        throw Error('Elige un solo mes con fechas AAAA-MM-DD. Para un histórico de varios meses, usa Opciones avanzadas.')
+      }
+      const expected=filename.match(/^MyInvestor-(\d{4}-\d{2})\.csv$/i)?.[1]
+      if(expected&&expected!==month) throw Error('Las fechas de operación no coinciden con el mes del archivo. Pide a Dot que lo revise.')
+      validateIds('mov',value)
+    }catch(err){
+      alertUser(err.message)
+      return
+    }finally{
+      busy=false
+      root.inert=false
+    }
+    await run('import',value)
+  }
+  function validateIds(k,value,attached=''){
+    const id=/^XX[A-Z0-9]{10}$/i
+    const cell=String.raw`(?:"(?:[^"]|"")*"|[^";]*)`
+    const line=new RegExp('^(?:'+cell+';){'+(k==='mov'?5:1)+'}"?(XX[A-Z0-9]{10})"?;','i')
+    if(k==='fiscal'?!id.test(attached):value.split(/\r\n?|\n/).slice(1).some(s=>s.trim()&&!line.test(s))){
+      throw Error('Esta demo solo acepta identificadores ficticios XX de 12 caracteres. Usa el archivo de ejemplo.')
+    }
+  }
+  function monthlyReview(){
+    const d=draft, rows=d.changes
+    const added=rows.filter(x=>x.status==='new')
+    const duplicate=rows.filter(x=>x.status==='duplicate').length
+    const date=rows.find(x=>x.row)?.row.fecha_operacion.slice(0,7)
+    const p=d.periods.find(p=>p.month===date)
+    const month=date?name(date):'Movimientos'
+    const title=d.errors.length?'Revisa el archivo':!added.length?'Ya está importado':month
+    const incoming=added.filter(x=>x.row.tipo==='COMPRA').reduce((sum,x)=>sum+Number(x.row.neto),0)
+    const count=added.length
+    const action=count===1?'Importar 1 movimiento':`Importar ${count} movimientos`
+    const details=rows.map(x=>{
+      const r=x.row
+      const info=[x.detail,...(x.notes||[])].filter(Boolean).join(' ')
+      return `<li><div><b>${r?esc(r.fondo):'Línea '+x.line}</b>
+        <small>${r?short(r.fecha_operacion)+' · '+operation[r.tipo]+' · '+esc(r.referencia):'No se puede leer esta operación'}</small></div>
+        <div><b>${eur(r?.neto)}</b><small class="csv-${x.status}">${x.status==='duplicate'?'Ya guardado':x.status==='error'?'Revisar':'Nuevo'}</small></div>
+        ${info?`<div class="csv-note">Línea ${x.line} · ${esc(info)}</div>`:''}</li>`
+    }).join('')
+    find('#csv-editor').hidden=true
+    find('#review').innerHTML=`<section id="month-review">
+      <div class="row"><div><h2>${title}</h2><small>${date&&title!==month?month+' · ':''}MyInvestor · Fondos</small></div>
+      <button id="cancel">Elegir otro archivo</button></div>
+      <div class="csv-kpis">${card('Movimientos nuevos',count)}${card('Ya guardados',duplicate)}${card('Compras nuevas',eur(incoming))}</div>
+      ${d.errors.map(note).join('')}${d.warnings.map(note).join('')}
+      ${!d.errors.length&&!count?'<p>Todos los movimientos están en el histórico. No se volverán a sumar.</p>':''}
+      ${d.canSave&&p?.missing.length?'<p class="dot-info">Puedes guardar los movimientos ahora. La valoración del mes queda pendiente hasta recibir los precios de cierre.</p>':''}
+      <ul class="dot-lines">${details}</ul>
+      <div class="row csv-actions">
+        ${d.review&&d.canSave?'<label><input id="reviewed" type="checkbox"> He revisado los avisos</label>':'<small>Los movimientos repetidos se omiten.</small>'}
+        <div><button id="back">Volver</button> ${d.canSave?`<button class="primary" id="confirm" ${d.review?'disabled':''}>${action}</button>`:''}</div>
+      </div></section>`
+    find('#cancel').onclick=()=>{reset();find('#choose').click()}
+    find('#back').onclick=()=>{reset();find('#choose').focus()}
+    bindConfirm()
+  }
+  function bindConfirm(){
+    if(find('#confirm')) find('#confirm').onclick=()=>run('confirm')
+    if(find('#reviewed')) find('#reviewed').onchange=e=>find('#confirm').disabled=!e.target.checked
+  }
+
+  function draw(saved=false, imported=null){
     root.innerHTML=`<section id="csv-editor">
-      <div class="row"><div><h2>Importar fondos</h2><small>Prueba independiente en euros. El resumen mantiene sus cifras de demostración.</small></div>
+      ${monthlyEditor()}
+      <details id="advanced"><summary>Opciones avanzadas · Histórico, precios y datos fiscales</summary>
+      <div class="row"><div><h2>Importar varios archivos</h2><small>Incluye aquí movimientos de varios meses, precios o registros fiscales.</small></div>
         <button id="sample">Cargar ejemplo</button></div>
       <div class="csv-pair">${editor('mov','Pega aquí las 17 columnas con su cabecera…')}${editor('vl','fecha_vl;isin;precio;divisa;tipo;fuente')}</div>
       <details><summary>Fotografía fiscal opcional</summary>
@@ -41,10 +187,10 @@ async function startImports(){
         ${editor('fiscal','Fecha fiscal;Inversión;Valor de mercado;Resultado fiscal')}</details>
       <div class="row csv-actions"><label><input id="spanish" type="checkbox"> Convertir fechas DD/MM/AAAA y coma decimal</label>
       <div><button class="link" id="clear">Limpiar</button> <button class="primary" id="preview">Revisar lote</button></div></div>
-      <small>Solo datos ficticios con ISIN de prueba XX. CSV en UTF-8, separado por punto y coma. No pegues extractos personales.</small>
+      <small>Solo datos ficticios con ISIN de prueba XX. CSV en UTF-8, separado por punto y coma. No pegues extractos personales.</small></details>
       </section>
       <div id="csv-alert" role="alert"></div><div id="review"></div>
-      <div id="csv-saved">${saved?`<p class="positive" role="status">Lote ${book.revision} guardado en SQLite.</p>`:''}
+      <div id="csv-saved">${saved?`<p class="positive" role="status">${imported?imported.count+(imported.count===1?' movimiento guardado':' movimientos guardados')+' · '+name(imported.month):'Lote '+book.revision+' guardado en SQLite.'}</p>`:''}
       <section><div class="row"><div><h2>Histórico de fondos</h2>
       <small>${book.counts.mov} movimientos · ${book.counts.vl} precios · ${book.counts.fiscal} fragmentos fiscales</small></div>
       ${book.active?`<button id="undo">Revertir lote ${book.active}</button>`:''}</div>
@@ -65,7 +211,8 @@ async function startImports(){
         }catch{alertUser('Elige un CSV ficticio en UTF-8 de hasta 1 MB. Los ZIP no se admiten.')}
       }
     }
-    find('#csv-editor').oninput=reset
+    bindMonthly()
+    find('#advanced').oninput=reset
     find('#sample').onclick=()=>{
       clear()
       for(const [k,v] of Object.entries(book.examples)) find('#csv-'+k).value=v
@@ -77,6 +224,7 @@ async function startImports(){
     drawPeriods()
   }
   function reset(){
+    find('#csv-editor').hidden=false
     draft=pending=null
     find('#review').replaceChildren()
     find('#csv-alert').textContent=''
@@ -102,18 +250,13 @@ async function startImports(){
       if(value.split(/\r\n?|\n/,1)[0].replace(/^\uFEFF/,'')!==header){
         throw Error('La cabecera de '+labels[k]+' debe ser '+header)
       }
-      const id=/^XX[A-Z0-9]{10}$/i
-      const cell=String.raw`(?:"(?:[^"]|"")*"|[^";]*)`
-      const line=new RegExp('^(?:'+cell+';){'+(k==='mov'?5:1)+'}"?(XX[A-Z0-9]{10})"?;','i')
-      if(k==='fiscal'?!id.test(attached):value.split(/\r\n?|\n/).slice(1).some(s=>s.trim()&&!line.test(s))){
-        throw Error('Usa solo identificadores ficticios XX de 12 caracteres. Revisa también las columnas y el separador del CSV.')
-      }
+      validateIds(k,value,attached)
       files[k]=value
     }
     if(!Object.keys(files).length) throw Error('Carga el ejemplo o añade algún CSV ficticio.')
     return {files,es:find('#spanish').checked,attached:files.fiscal?attached:''}
   }
-  async function run(action){
+  async function run(action,monthly=null){
     if(busy) return
     busy=true
     root.inert=true
@@ -121,14 +264,21 @@ async function startImports(){
       if(action==='confirm'){
         const reviewed=!!find('#reviewed')?.checked
         book=await request({...pending,confirm:draft.token,reviewed})
-        draw(true)
+        const imported=pending.monthly?{count:draft.changes.filter(x=>x.status==='new').length,
+          month:draft.changes[0].row.fecha_operacion.slice(0,7)}:null
+        draw(true,imported)
+        if(imported&&find('#csv-month')){
+          find('#csv-month').value=imported.month
+          find('#csv-month').onchange()
+        }
         find('#csv-saved').scrollIntoView({block:'nearest'})
       }else{
         reset()
-        pending={revision:book.revision,action,...(action==='import'?inputData():{})}
+        pending={revision:book.revision,action,...(monthly?{monthly:true,files:{mov:monthly}}:action==='import'?inputData():{})}
         if(new Blob([JSON.stringify(pending)]).size>1048000) throw Error('El lote completo debe ocupar menos de 1 MB.')
         draft=await request(pending)
-        review()
+        if(monthly) monthlyReview()
+        else review()
         find('#review').scrollIntoView({block:'start'})
       }
     }catch(err){
@@ -167,11 +317,10 @@ async function startImports(){
       <div><button id="cancel">Cancelar</button> ${d.canSave?`<button class="primary" id="confirm" ${d.review?'disabled':''}>${d.undo?'Confirmar reversión':'Confirmar lote'}</button>`:''}</div></div>
       </section>`
     find('#cancel').onclick=reset
-    if(find('#confirm')) find('#confirm').onclick=()=>run('confirm')
-    if(find('#reviewed')) find('#reviewed').onchange=e=>find('#confirm').disabled=!e.target.checked
+    bindConfirm()
   }
   function historyTable(){
-    if(!book.history.length) return '<p>Al confirmar un lote verás aquí los cierres y las posiciones de cada mes.</p>'
+    if(!book.history.length) return '<p>Cuando importes el primer archivo verás aquí los movimientos y las posiciones de cada mes.</p>'
     const rows=Object.entries(book.records).flatMap(([k,items])=>items.map(x=>[x.batch,labels[k],x.line,esc(x.raw)]))
     const events=book.history.map(x=>[x.id,x.created,x.undo?'Reversión de '+x.undo:'Importación',x.months.join(', ')||'—'])
     return `<details><summary>Líneas originales activas (${rows.length})</summary>${grid(['Lote','Origen','Línea','Registro original'],rows)}</details>
@@ -193,17 +342,25 @@ async function startImports(){
     find('#csv-month').onchange=selectMonth
     selectMonth()
   }
+  function monthOperations(month){
+    const ops=book.records.mov.map(x=>x.row).filter(x=>x.fecha_operacion.startsWith(month))
+    if(!ops.length) return ''
+    return `<details><summary>Movimientos de ${name(month).toLowerCase()} (${ops.length})</summary>
+      ${grid(['Fondo','Fecha','Operación','Neto'],ops.map(r=>[esc(r.fondo),short(r.fecha_operacion),operation[r.tipo],eur(r.neto)]))}</details>`
+  }
   function detail({period:p,batch}){
     const current=find('#csv-version').value==='0'
+    const unvalued=p.positions.length>0&&p.positions.every(x=>x.value==null)&&!Number(p.transit)
     const lines=p.positions.map((x,i)=>[esc(x.name)+'<br><small>'+esc(x.portfolio)+' · '+esc(x.isin)+'</small>',fmt(x.units),fmt(x.price),short(x.date)+(x.age>0?'<br><small>'+x.age+' d antes del cierre</small>':''),
       esc(x.source||'—'),eur(x.value),current?`<button class="link" data-quote="${i}">${x.price?'Editar VL':'Añadir VL'}</button>`:''])
     find('#csv-detail').innerHTML=`<div class="csv-kpis">
-      ${card(p.closing==null?'Parcial · Borrador':'Cierre',eur(p.closing??p.partial))}
+      ${card(p.closing==null?'Valoración parcial':'Cierre',unvalued?'Pendiente':eur(p.closing??p.partial))}
       ${card('Entradas',eur(p.inflow))}${card('Salidas',eur(p.outflow))}
       ${card('Resultado mensual',eur(p.profit))}${card('Resultado acumulado',eur(p.cumulative))}</div>
-      ${p.issues.map(note).join('')}${p.missing.length?note('Faltan precios del mes. El parcial excluye los fondos sin valorar.'):''}
+      ${p.issues.map(note).join('')}${p.missing.length?note('Los movimientos están guardados. Faltan precios de cierre para valorar todos los fondos.'):''}
       ${grid(['Fondo','Participaciones','VL (€)','Fecha VL','Fuente','Valor',''],lines)}
       <p>Apertura ${eur(p.opening)} · En tránsito ${eur(p.transit)} · Rentabilidad simple ${p.rate==null?'sin calcular por falta de valoración o de capital inicial':fmt(p.rate)+' %'}</p>
+      ${current?monthOperations(p.month):''}
       <div id="csv-quote"></div><div class="row"><small>Ámbito local · Fecha de operación · Último VL disponible del mes · Sin TIR histórica</small>
       <button id="csv-report">Descargar cierre</button></div>`
     for(const btn of root.querySelectorAll('[data-quote]')){
@@ -214,9 +371,9 @@ async function startImports(){
       a.download=`Fondos-${p.month}-lote-${batch}.txt`
       const txt=['Fondos ficticios · EUR · Ámbito local · Lote '+batch,name(p.month),
         'Apertura '+eur(p.opening),'Entradas '+eur(p.inflow),'Salidas '+eur(p.outflow),'Tránsito '+eur(p.transit),
-        p.closing==null?'Borrador · Parcial '+eur(p.partial):'Cierre '+eur(p.closing),
+        unvalued?'Borrador · Valoración pendiente':p.closing==null?'Borrador · Parcial '+eur(p.partial):'Cierre '+eur(p.closing),
         'Resultado del mes '+eur(p.profit),'Resultado acumulado '+eur(p.cumulative),...p.issues,
-        ...p.positions.map(x=>[x.name,x.isin,fmt(x.units),fmt(x.price),short(x.date)+(x.age>0?'<br><small>'+x.age+' d antes del cierre</small>':''),x.source||'Sin VL',eur(x.value)].join(' · '))]
+        ...p.positions.map(x=>[x.name,x.isin,fmt(x.units),fmt(x.price),short(x.date),x.source||'Sin VL',eur(x.value)].join(' · '))]
       a.href=URL.createObjectURL(new Blob([txt.join('\n')],{type:'text/plain;charset=utf-8'}))
       a.click()
       setTimeout(()=>URL.revokeObjectURL(a.href),1000)

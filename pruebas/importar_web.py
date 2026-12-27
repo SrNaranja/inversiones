@@ -34,6 +34,7 @@ def run(p,tmp):
     p.on('pageerror',lambda e: errors.append(str(e)))
     with serve(db) as url:
         p.goto(url)
+        p.click('#advanced>summary')
         p.click('#sample')
         p.click('#preview')
         p.wait_for_selector('#confirm')
@@ -44,6 +45,7 @@ def run(p,tmp):
         p.wait_for_selector('#csv-report')
         assert '48,00' in p.inner_text('#csv-detail')
         p.reload()
+        p.click('#advanced>summary')
         p.click('#sample')
         p.click('#preview')
         p.wait_for_selector('#review details')
@@ -74,6 +76,7 @@ def run(p,tmp):
         p.click('#confirm')
         p.wait_for_selector('text=Lote 3 guardado')
         assert '48,00' in p.inner_text('#csv-detail')
+        p.click('#advanced>summary')
         p.click('#sample')
         p.fill('#csv-mov',p.input_value('#csv-mov').replace('XX','ZZ'))
         p.click('#preview')

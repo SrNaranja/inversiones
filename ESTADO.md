@@ -1,4 +1,11 @@
-# Inversiones · Demostración 0.7 en Cloud
+# Inversiones · Demostración 0.8 en Cloud
+
+## Archivo mensual de Dot · 0.8
+
+- El propietario pedirá a Dot un solo archivo al mes y lo importará a mano. Sin lectura del correo, tareas programadas, carpetas de entrada ni conexión con Dot. Se aplaza la automatización. La demo conserva exclusivamente identificadores y datos inventados.
+- Movimientos → Importar CSV permite elegir o arrastrar un archivo de fondos del mes. La revisión se abre automáticamente y muestra operaciones, compras, duplicados y avisos. Solo se guarda al confirmar. Los precios de cierre se pueden aportar más adelante. Los movimientos del mes aparecen en el detalle del histórico. El resto del panel continúa separado.
+- Las instrucciones descargables y MyInvestor-2024-03.csv usan el mismo contrato de 17 columnas. El histórico multimes, los precios, la fotografía fiscal y el pegado se conservan en Opciones avanzadas. La aplicación sigue en el esquema SQLite 4 de la versión 0.7.
+- Pruebas Cloud en Chromium a 390, 768 y 1440 px, selección y arrastre del archivo, cancelación, mes erróneo, duplicados, referencias en conflicto e incorporación de una operación nueva. Se comprueba la restauración en otra carpeta y la migración simulada desde el esquema 3 con datos. Sin instalación física, conexión al correo ni publicación en GitHub.
 
 ## Fondos e importación ficticia · 0.7
 

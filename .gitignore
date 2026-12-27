@@ -20,3 +20,5 @@ copias/
 *.pem
 *.key
 .DS_Store
+
+!ejemplos/MyInvestor-2024-03.csv

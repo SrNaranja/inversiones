@@ -1,0 +1,5 @@
+fecha_operacion;fecha_valor;cartera;referencia;tipo;isin;fondo;participaciones;precio;divisa;bruto;comisiones;gastos;impuestos;retenciones;neto;traspaso_id
+2024-03-04;2024-03-05;Demo;D05;COMPRA;XX0000000010;Fondo Azul;3;110;EUR;330;0;0;0;0;330;
+2024-03-12;2024-03-13;Demo;D06;COMPRA;XX0000000028;Fondo Verde;2;60;EUR;120;0;0;0;0;120;
+2024-03-19;2024-03-20;Demo;D07;TRASPASO_SALIDA;XX0000000010;Fondo Azul;1;116;EUR;116;0;0;0;0;116;INT-MARZO
+2024-03-21;2024-03-22;Demo;D08;TRASPASO_ENTRADA;XX0000000028;Fondo Verde;2;58;EUR;116;0;0;0;0;116;INT-MARZO

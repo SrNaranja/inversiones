@@ -39,3 +39,36 @@
   #imports .scroll{max-width:100%}
   #imports .row>*{max-width:100%}
 }
+#monthly{display:grid;grid-template-columns:1.75fr 1fr;gap:24px;align-items:center}
+#monthly h2,#month-review h2{font-size:19px}
+#drop-zone{text-align:center;padding:26px 15px;border:1.5px dashed #c690a3;border-radius:12px;background:#fcf8fa}
+#drop-zone.receiving{background:#f9e9ef;border-color:var(--wine)}
+#drop-zone svg{width:38px;height:38px;color:var(--wine);margin:0 0 10px}
+#drop-zone div{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:18px}
+#monthly aside{padding:10px 12px 10px 0}
+#monthly ol{list-style:none;padding:0;counter-reset:steps}
+#monthly li{display:flex;align-items:center;gap:10px;margin:9px 0;line-height:1.4;counter-increment:steps}
+#monthly li::before{content:counter(steps);background:#f8edf1;color:var(--wine);border-radius:50%;font-weight:bold;font-size:12px;line-height:24px;text-align:center;flex:0 0 24px}
+#monthly a{display:inline-block;color:var(--wine);text-underline-offset:3px;margin:5px 15px 0 0;font-size:13px;font-weight:bold}
+#imports .dot-privacy{font-size:13px;margin:14px 0 0;color:#66616a}
+#advanced>summary{font-size:13px;padding:14px 0 0}
+#advanced[open]>summary{margin-bottom:16px}
+#month-review .csv-kpis{grid-template-columns:repeat(3,1fr)}
+.dot-lines{list-style:none;padding:0;margin:6px 0;max-height:350px;overflow:auto}
+.dot-lines li{display:grid;grid-template-columns:1fr auto;gap:4px 12px;padding:10px 4px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.dot-lines li>div:nth-child(2){text-align:right}
+.dot-lines small{display:block;margin-top:2px}
+#month-review .dot-lines .csv-note{grid-column:1/-1;margin:0}
+#month-review .csv-actions{margin-bottom:0}
+.dot-info{background:#f1f5f8;border-radius:8px;padding:12px;color:#425875}
+#csv-saved p[role=status]{background:#e8f6f0;padding:13px;border-radius:9px;font-weight:bold}
+@media(max-width:740px){
+  #monthly{grid-template-columns:1fr;gap:14px}
+  #monthly aside{padding:2px}
+  #monthly h2,#month-review h2{font-size:17px}
+  #drop-zone{padding:19px 8px}
+  #month-review .csv-kpis{gap:4px;grid-template-columns:repeat(3,minmax(0,1fr))}
+  #month-review .csv-kpis div{padding:2px 6px}
+  #month-review .csv-kpis small{display:block;min-height:36px}
+  #month-review .csv-kpis b{font-size:15px}
+}

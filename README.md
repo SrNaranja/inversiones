@@ -1,4 +1,4 @@
-# Inversiones · Demostración 0.7
+# Inversiones · Demostración 0.8
 
 Aplicación de prueba en español para una única cartera y sus cuentas. Utiliza exclusivamente datos ficticios. El prototipo aún no tiene autenticación para datos privados ni paquete instalable en Home Assistant OS.
 
@@ -28,9 +28,15 @@ El servidor escucha en el bucle local. La opción de demostración Cloud se rese
 - **Planificación** permite ajustar reparto, gastos esenciales, reserva comprometida, cobertura, aportación y referencia simulada. Son metas globales para evaluar todos los meses. No crean operaciones.
 - **Informes** permite copiar el cierre y descargar el informe en Markdown o el detalle de valoraciones en CSV.
 
-## Importar el ejemplo de fondos
+## Importación mensual con Dot
 
-Abre [Movimientos · Importar CSV](http://127.0.0.1:3000/#importar) en la versión con servidor. Pulsa **Cargar ejemplo**, **Revisar lote** y **Confirmar lote**. El histórico de prueba se guarda en SQLite junto a los ajustes, separado de las cifras simuladas del resto del panel. Usa solo datos inventados. El filtro de identificadores XX ayuda a evitar errores y no anonimiza el texto libre.
+En [Movimientos · Importar CSV](http://127.0.0.1:3000/#importar) pulsa **Probar con un ejemplo**. También puedes arrastrar o elegir [MyInvestor-2024-03.csv](ejemplos/MyInvestor-2024-03.csv). Verás dos compras por 450 € en total y dos ramas de un traspaso. Pulsa **Importar 4 movimientos** para guardarlos. Los movimientos quedan disponibles en el histórico incluso si el cierre está pendiente de valoración. Si repites el archivo, se omiten los duplicados. Si cambia una operación ya registrada con la misma referencia, el lote queda bloqueado para revisión.
+
+Las [instrucciones para Dot](Instrucciones-Dot.txt) especifican la petición mensual y el formato de 17 columnas de fondos en euros. Dot entrega un único CSV por mes de ejecución y el propietario lo importa manualmente. El nombre recomendado es `MyInvestor-AAAA-MM.csv`. No se necesita un archivo de precios para registrar los movimientos. La prueba Cloud admite únicamente ejemplos ficticios. La aplicación no se conecta a Dot ni al correo, no programa tareas y no recoge archivos automáticamente.
+
+## Opciones avanzadas
+
+Abre [Movimientos · Importar CSV](http://127.0.0.1:3000/#importar) en la versión con servidor. Despliega **Opciones avanzadas** y pulsa **Cargar ejemplo**, **Revisar lote** y **Confirmar lote**. El histórico de prueba se guarda en SQLite junto a los ajustes, separado de las cifras simuladas del resto del panel. Usa solo datos inventados. El filtro de identificadores XX ayuda a evitar errores y no anonimiza el texto libre.
 
 - El ejemplo contiene cuatro movimientos y tres precios. Enero cierra en 1.080 € y febrero en 1.238 €, con 48 € de resultado mensual y 128 € acumulados. Si repites los archivos se omiten los duplicados.
 - En febrero pulsa **Editar VL** en Fondo Verde, cambia 57 por 58, revisa y confirma. El cierre sube a 1.244 €. El selector de versión permite consultar y descargar el cierre anterior. **Revertir lote** deshace el último lote activo y conserva las revisiones. Para corregir un movimiento revierte los lotes hasta el que lo contiene y vuelve a introducir los datos corregidos en orden.
@@ -53,6 +59,7 @@ python pruebas/portabilidad.py
 python pruebas/datos.py
 python pruebas/importacion.py
 python pruebas/importar_web.py
+python pruebas/mensual.py
 python pruebas/concepto.py
 python pruebas/comparar.py
 python pruebas/patrimonio.py
