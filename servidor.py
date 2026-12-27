@@ -6,13 +6,15 @@ import math
 import mimetypes
 import os
 import sqlite3
+import shutil
+import importador
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent
 WEB = ROOT / 'web'
-VERSION = 2
+VERSION = 4
 
 
 def check_db(conn):
@@ -47,19 +49,37 @@ def prepare(path, create=False):
                 PRAGMA user_version=1;
                 COMMIT;''')
         version = conn.execute('PRAGMA user_version').fetchone()[0]
-        if version not in (1, VERSION):
+        if not 1 <= version <= VERSION:
             raise ValueError("Versión no compatible. Revisa la ruta y la copia de seguridad.")
-        if version == 1:
+        if version < VERSION:
             conn.execute('BEGIN IMMEDIATE')
             with conn, contextlib.closing(open_existing(path)) as reader:
+                if conn.execute('PRAGMA user_version').fetchone()[0]!=version:
+                    raise ValueError('La versión ha cambiado. Reinicia la aplicación.')
                 if not create:
-                    backup(reader, path.with_suffix('.v1.sqlite3'))
-                conn.execute('CREATE TABLE revisions(key TEXT, body TEXT NOT NULL, revision INTEGER, PRIMARY KEY(key,revision))')
-                conn.execute('INSERT INTO revisions SELECT key,body,revision FROM settings')
-                conn.execute('PRAGMA user_version=2')
+                    if shutil.disk_usage(path.parent).free < 3*path.stat().st_size + 1024**2:
+                        raise ValueError('Espacio insuficiente para migrar con copia.')
+                    target=path.with_suffix(f'.v{version}.sqlite3')
+                    index=1
+                    while target.exists():
+                        target=path.with_suffix(f'.v{version}.{index}.sqlite3')
+                        index+=1
+                    backup(reader, target)
+                if version == 1:
+                    conn.execute('CREATE TABLE revisions(key TEXT, body TEXT NOT NULL, revision INTEGER, PRIMARY KEY(key,revision))')
+                    conn.execute('INSERT INTO revisions SELECT key,body,revision FROM settings')
+                importador.migrate(conn,version)
+                conn.execute(f'PRAGMA user_version={VERSION}')
+                validate_schema(conn)
                 check_db(conn)
-        conn.execute('SELECT key,body,revision FROM settings LIMIT 0')
-        conn.execute('SELECT key,body,revision FROM revisions LIMIT 0')
+        validate_schema(conn)
+
+
+def validate_schema(conn):
+    conn.execute('SELECT id,parent,undone,created,body,changed FROM fund_batches LIMIT 0')
+    conn.execute('SELECT month,batch,body FROM fund_closings LIMIT 0')
+    conn.execute('SELECT key,body,revision FROM settings LIMIT 0')
+    conn.execute('SELECT key,body,revision FROM revisions LIMIT 0')
 
 
 def integer(n, top):
@@ -117,6 +137,14 @@ def state(path, update=None):
         return {'revision':revision+1}
 
 
+def funds(path, data=None):
+    with contextlib.closing(open_existing(path)) as conn, conn:
+        conn.execute('BEGIN IMMEDIATE' if isinstance(data,dict) and 'confirm' in data else 'BEGIN')
+        if conn.execute('PRAGMA user_version').fetchone()[0]!=VERSION:
+            raise ValueError()
+        return importador.process(conn,data)
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -132,9 +160,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path=urlsplit(self.path).path
-        if path == '/api/demo':
+        if path in ('/api/demo','/api/fondos'):
             try:
-                payload=state(self.server.db_path)
+                payload=(funds if path=='/api/fondos' else state)(self.server.db_path)
             except (sqlite3.Error,ValueError):
                 return self.send(503,b'{}')
             return self.send(200,json.dumps(payload).encode())
@@ -147,15 +175,19 @@ class Handler(BaseHTTPRequestHandler):
         self.send(200,body,mimetypes.guess_type(name)[0])
 
     def do_POST(self):
-        if (urlsplit(self.path).path!='/api/demo' or self.headers.get('X-Demo')!='1'
+        path=urlsplit(self.path).path
+        if (path not in ('/api/demo','/api/fondos') or self.headers.get('X-Demo')!='1'
                 or self.headers.get_content_type()!='application/json'
                 or self.headers.get('Sec-Fetch-Site','same-origin')!='same-origin'):
             return self.send(403,b'{}')
         try:
             size=int(self.headers.get('Content-Length','0'))
-            if not 0<size<=65536:
+            if not 0<size<=(1048576 if path=='/api/fondos' else 65536):
                 raise ValueError()
-            response=state(self.server.db_path,json.loads(self.rfile.read(size)))
+            payload=json.loads(self.rfile.read(size))
+            if not isinstance(payload,dict):
+                raise ValueError()
+            response=(funds if path=='/api/fondos' else state)(self.server.db_path,payload)
         except (ValueError,TypeError,KeyError,RecursionError):
             return self.send(400,b'{}')
         except sqlite3.Error:

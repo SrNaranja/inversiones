@@ -6,10 +6,10 @@ const tone = n => n<0?'negative':'positive'
 const months = 'Enero Febrero Marzo Abril Mayo Junio Julio Agosto Septiembre Octubre Noviembre Diciembre'.split(' ')
 const date = i => months[(i+11)%12]+' '+(2023+Math.ceil(i/12))
 const dot = i => `<span class="dot" style="background:${palette[i]}"></span>`
-const titles = ['Resumen','Inversiones','Movimientos','Informes','Patrimonio','Comparativa','Distribución','Riesgo','Cuentas','Planificación','Rentabilidad','Calendario']
-const routes = ['resumen','inversiones','movimientos','informes','patrimonio','comparar','reparto','riesgo','cuentas','objetivos','rentabilidad','calendario']
+const titles = ['Resumen','Inversiones','Movimientos','Informes','Patrimonio','Comparativa','Distribución','Riesgo','Cuentas','Planificación','Rentabilidad','Calendario','Importar CSV']
+const routes = ['resumen','inversiones','movimientos','informes','patrimonio','comparar','reparto','riesgo','cuentas','objetivos','rentabilidad','calendario','importar']
 const sections = [0,1,10,2,4,9,3]
-const subpages = {10:[10,5,7,11],4:[4,6,8]}
+const subpages = {2:[2,12],10:[10,5,7,11],4:[4,6,8]}
 function currentPage(){
   const slug=location.hash.slice(1)
   if(slug==='planificacion') return 9
@@ -202,13 +202,15 @@ function render(){
   document.title='Inversiones · '+titles[page]
   const coverage=page===5?'Índices simulados en EUR':accountCoverage(end)
   $('#statusLine').textContent='Cierre del '+new Date(2024,end,0).toLocaleDateString('es-ES')+' · '+coverage
-  const views=[homePage,investmentPage,movements,report,patrimony,comparison,allocationPage,riskDetails,accountPage,planningPage,performancePage,calendarPage]
+  if(page===12) $('#statusLine').textContent='Fondos · Entorno de prueba'
+  const views=[homePage,investmentPage,movements,report,patrimony,comparison,allocationPage,riskDetails,accountPage,planningPage,performancePage,calendarPage,importPage]
   const tabs=subpages[active]?.map(i=>{
-    const label=i===4?'General':i===10?'Evolución':titles[i]
+    const label=i===2?'Del mes':i===4?'General':i===10?'Evolución':titles[i]
     return `<button onclick="go(${i})" aria-pressed="${page===i}">${label}</button>`
   }).join('')
   document.body.dataset.view=routes[page]
   $('#content').innerHTML=(tabs?`<div class="wealth-tabs" role="group" aria-label="${titles[active]}">${tabs}</div>`:'')+views[page]()
+  if(page===12) startImports()
   if($('.plot')) chart()
   if(page===5) drawReturns()
   if(page===10) inspectBar(end)

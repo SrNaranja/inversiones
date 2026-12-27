@@ -1,4 +1,13 @@
-# Inversiones · Demostración 0.6 en Cloud
+# Inversiones · Demostración 0.7 en Cloud
+
+## Fondos e importación ficticia · 0.7
+
+- Movimientos → Importar CSV incorpora una prueba aislada en la misma aplicación. El ejemplo se carga bajo demanda. Los indicadores y gráficos originales conservan las series de demostración hasta conectar el motor al panel. Una sola cartera en la interfaz.
+- Motor decimal en EUR con fecha de ejecución, posiciones, aportaciones y retiradas netas, traspasos internos y en tránsito, precios manuales o CSV, cierre mensual y resultado acumulado del ámbito local. Los precios ausentes y traspasos pendientes generan borradores. La fotografía de lotes fiscales queda separada.
+- Vista previa sin escritura, duplicados, control de referencias, revisión de discrepancias y confirmación transaccional vinculada a la revisión. SQLite 4 guarda los lotes con las líneas originales, versiones de los cierres y reversiones en orden inverso. La migración desde 0.6 conserva los ajustes y crea una copia antes de modificar el esquema.
+- Pruebas Cloud con los CSV ficticios de ejemplo. Enero 1.080 €, febrero 1.238 €, beneficio de febrero 48 €, acumulado 128 €. La corrección del VL a 58 € incrementa el cierre y el beneficio en 6 € y conserva el original. Probados la migración desde el esquema 3 simulado con lotes cargados, dos reinicios, la reversión, los conflictos y la restauración con comparación de informe y detalle en Chromium sin reimportación. El ensayo independiente de portabilidad sigue disponible.
+- Límites de esta entrega en README. La fecha valor se almacena para una futura conciliación de efectivo. No hay cálculo completo de rentabilidad anualizada de las importaciones, coste heredado, integración bancaria, sincronización de precios ni autenticación para datos privados. El historial de lotes usa instantáneas completas y se ha probado a escala de demostración.
+- Próximo paso previsto de desarrollo. Conectar los cierres al Resumen y a Rentabilidad con separación explícita de las series simuladas y validación de la cobertura. Quedan pendientes otras clases de activo, Ingress, el paquete instalable y las pruebas en Home Assistant OS y equipos físicos. Esta iteración queda en Cloud sin publicación en GitHub.
 
 ## Panel compacto y organización por tareas · 0.6
 

@@ -1,0 +1,169 @@
+"""Libro de demostración. Cada lote confirmado conserva una instantánea inmutable."""
+import csv
+import hashlib
+import json
+from pathlib import Path
+
+from fondos import parse, key_for, equivalent, evaluate, HEADERS
+
+EXAMPLES = Path(__file__).resolve().parent / 'ejemplos'
+
+
+def examples():
+    return {k: (EXAMPLES / (file+'.csv')).read_text(encoding='utf-8')
+            for k, file in [('mov', 'movimientos'), ('vl', 'precios')]}
+
+
+def load(conn, batch):
+    if not batch:
+        return {'mov': [], 'vl': [], 'fiscal': [], 'periods': []}
+    return json.loads(conn.execute('SELECT body FROM fund_batches WHERE id=?', (batch,)).fetchone()[0])
+
+
+def summary(book):
+    return {'counts': {k: len(book[k]) for k in HEADERS}, 'periods': book['periods']}
+
+
+def active_batch(conn,revision):
+    if not revision:
+        return None
+    parent, undone = conn.execute('SELECT parent,undone FROM fund_batches WHERE id=?',(revision,)).fetchone()
+    return parent if undone else revision
+
+
+def read(conn, revision):
+    book = load(conn, revision)
+    history = [dict(id=i, created=t, undo=u, months=json.loads(m)) for i,t,u,m in
+               conn.execute('SELECT id, created, undone, changed FROM fund_batches ORDER BY id DESC')]
+    versions = {}
+    for month, batch, data in conn.execute('SELECT month,batch,body FROM fund_closings ORDER BY batch DESC'):
+        versions.setdefault(month, []).append({'batch': batch, 'period': json.loads(data)})
+    return dict(revision=revision, examples=examples(), active=active_batch(conn,revision), history=history, versions=versions,
+                records={k:book[k] for k in HEADERS}, **summary(book))
+
+
+def apply_rows(book, data, batch):
+    files = data['files']
+    es = data.get('es', False)
+    attached = data.get('attached', '')
+    if (not isinstance(files,dict) or not files or files.keys()-HEADERS.keys()
+            or not all(isinstance(s,str) for s in files.values())
+            or not isinstance(es,bool) or not isinstance(attached,str)):
+        raise ValueError()
+    changes = []
+    for kind, text in files.items():
+        try:
+            rows = parse(kind,text,es,attached.strip().upper())
+        except (ValueError,csv.Error) as exc:
+            changes.append(dict(source=kind,line=1,status='error',detail=str(exc)))
+            continue
+        index = {} if kind=='fiscal' else {key_for(kind,x['row']): x for x in book[kind]}
+        seen = set()
+        if kind=='fiscal' and all('row' in x for x in rows):
+            # Se sustituye la fotografía completa del ISIN, nunca un fragmento suelto.
+            isin = rows[0]['row']['isin']
+            prior = [x['row'] for x in book[kind] if x['row']['isin']==isin]
+            same = prior == [x['row'] for x in rows]
+            if not same:
+                book[kind] = [x for x in book[kind] if x['row']['isin']!=isin]
+        elif kind=='fiscal':
+            prior, same = [], False
+        for item in rows:
+            change = dict(source=kind,line=item['line'],status='error',detail=item.get('error',''))
+            changes.append(change)
+            if 'error' in item:
+                continue
+            row = item['row']
+            change.update(row=row, notes=item['notes'])
+            status = 'new'
+            if kind=='fiscal':
+                if same:
+                    status = 'duplicate'
+                elif prior:
+                    status = 'correction'
+                    change['detail'] = 'Sustituye la fotografía fiscal completa del fondo.'
+            else:
+                key = key_for(kind,row)
+                old = index.get(key)
+                if old:
+                    if equivalent(old['row'], row):
+                        status = 'duplicate'
+                    elif kind=='mov' or key in seen:
+                        change['detail'] = 'Clave repetida con datos distintos. Revisa la línea o revierte el lote original.'
+                        continue
+                    else:
+                        status = 'correction'
+                        change['detail'] = 'Sustituye el VL anterior de '+old['row']['precio']+' €.'
+                        book[kind].remove(old)
+                seen.add(key)
+            change['status'] = status
+            if status!='duplicate':
+                item['batch'] = batch
+                book[kind].append(item)
+                if kind!='fiscal':
+                    index[key] = item
+    return changes
+
+
+def process(conn, data=None):
+    revision = conn.execute('SELECT coalesce(max(id),0) FROM fund_batches').fetchone()[0]
+    if data is None:
+        return read(conn, revision)
+    if not isinstance(data,dict) or type(data.get('revision')) is not int:
+        raise ValueError()
+    if data['revision']!=revision:
+        return None
+    batch = revision+1
+    book = load(conn,revision)
+    before = {p['month']:p for p in book['periods']}
+    parent, undone = active_batch(conn,revision), None
+    if data.get('action')=='undo' and parent:
+        undone = parent
+        parent = conn.execute('SELECT parent FROM fund_batches WHERE id=?',(undone,)).fetchone()[0]
+        book = load(conn,parent)
+        changes = []
+    elif data.get('action')=='import':
+        changes = apply_rows(book,data,batch)
+    else:
+        raise ValueError()
+    if sum(len(book[k]) for k in HEADERS)>15000:
+        raise ValueError('Demasiadas filas activas para esta demostración.')
+    periods, errors, warnings = evaluate([x['row'] for x in book['mov']], [x['row'] for x in book['vl']])
+    if any(x['status']=='error' for x in changes):
+        errors.append('Corrige las filas con error antes de guardar el lote.')
+    book['periods'] = periods
+    after = {p['month']:p for p in periods}
+    changed = sorted(k for k in before.keys() | after.keys() if before.get(k)!=after.get(k))
+    can_save = not errors and bool(undone or any(x['status']!='duplicate' for x in changes))
+    review = bool(undone or warnings or any(x['status']=='correction' or
+                  (x['status']=='new' and x['notes']) for x in changes))
+    token = hashlib.sha256(json.dumps([revision,undone,book,changes],sort_keys=True).encode()).hexdigest()
+    result = dict(revision=revision,token=token,changes=changes,errors=errors,warnings=warnings,
+                  changed=changed,canSave=can_save,review=review,undo=undone,**summary(book))
+    if 'confirm' not in data:
+        return result
+    if not can_save or data['confirm']!=token or (review and data.get('reviewed') is not True):
+        raise ValueError()
+    conn.execute('INSERT INTO fund_batches(id,parent,undone,body,changed) VALUES(?,?,?,?,?)',
+                 (batch,parent or None,undone,json.dumps(book),json.dumps(changed)))
+    save_closings(conn,batch,changed,after)
+    return read(conn,batch)
+
+
+def save_closings(conn,batch,changed,after):
+    conn.executemany('INSERT INTO fund_closings(month,batch,body) VALUES(?,?,?)',
+                     [(m,batch,json.dumps(after.get(m))) for m in changed])
+
+
+def migrate(conn, version):
+    if version<3:
+        conn.execute("""CREATE TABLE fund_batches(
+            id INTEGER PRIMARY KEY, parent INTEGER REFERENCES fund_batches(id),
+            undone INTEGER REFERENCES fund_batches(id), created TEXT DEFAULT CURRENT_TIMESTAMP,
+            body TEXT NOT NULL, changed TEXT NOT NULL)""")
+    if version<4:
+        conn.execute("""CREATE TABLE fund_closings(
+            month TEXT, batch INTEGER REFERENCES fund_batches(id),
+            body TEXT NOT NULL, PRIMARY KEY(month,batch))""")
+        for batch,body,months in conn.execute('SELECT id,body,changed FROM fund_batches'):
+            save_closings(conn,batch,json.loads(months),{p['month']:p for p in json.loads(body)['periods']})

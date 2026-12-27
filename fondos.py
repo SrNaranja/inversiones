@@ -1,0 +1,267 @@
+"""Fondos en EUR. Funciones puras, sin acceso a SQLite ni a la red."""
+import csv
+import calendar
+import re
+from collections import defaultdict
+from datetime import date, datetime
+from decimal import Decimal as D, ROUND_HALF_UP, localcontext
+
+MOV = ('fecha_operacion;fecha_valor;cartera;referencia;tipo;isin;fondo;participaciones;'
+       'precio;divisa;bruto;comisiones;gastos;impuestos;retenciones;neto;traspaso_id')
+VL = 'fecha_vl;isin;precio;divisa;tipo;fuente'
+FISCAL = 'Fecha fiscal;Inversión;Valor de mercado;Resultado fiscal'
+HEADERS = {'mov': MOV, 'vl': VL, 'fiscal': FISCAL}
+SIGNS = {'COMPRA': 1, 'VENTA': -1, 'TRASPASO_ENTRADA': 1,
+         'TRASPASO_SALIDA': -1, 'COMISION': 0, 'DIVIDENDO': 0}
+CENT = D('0.01')
+
+
+def euros(n):
+    return None if n is None else str(n.quantize(CENT, rounding=ROUND_HALF_UP))
+
+
+def number(value, spanish=False, signed=False):
+    if spanish:
+        value = value.replace(',', '.')
+    if not re.fullmatch(('-?' if signed else '') + r'[0-9]{1,14}(?:\.[0-9]{1,12})?', value):
+        raise ValueError('Número ausente o inválido. Sin separador de miles.')
+    return D(value)
+
+
+def day(value, spanish):
+    try:
+        if spanish and '/' in value:
+            result = datetime.strptime(value, '%d/%m/%Y').date()
+        else:
+            result = date.fromisoformat(value)
+            if result.isoformat() != value:
+                raise ValueError()
+    except ValueError:
+        raise ValueError('Fecha inválida. Usa AAAA-MM-DD o activa la conversión española.') from None
+    if not 1900 <= result.year <= 2100:
+        raise ValueError('Fecha fuera del intervalo admitido.')
+    return result.isoformat()
+
+
+def field(row, key):
+    value = row[key]
+    if not value or len(value) > 120 or any(ord(c)<32 for c in value):
+        raise ValueError('Campo ausente o inválido: '+key)
+    return value
+
+
+def parse_row(kind, row, es, attached):
+    notes = []
+    isin = attached if kind == 'fiscal' else field(row,'isin').upper()
+    if not re.fullmatch('XX[A-Z0-9]{10}',isin):
+        raise ValueError('Solo se admiten identificadores ficticios XX de 12 caracteres.')
+    row['isin'] = isin
+    if kind == 'fiscal':
+        row['Fecha fiscal'] = day(row['Fecha fiscal'], True)
+        for key in FISCAL.split(';')[1:]:
+            row[key] = format(number(row[key], True, key=='Resultado fiscal'),'f')
+        if abs(D(row['Valor de mercado'])-D(row['Inversión'])-D(row['Resultado fiscal']))>CENT:
+            notes.append('El resultado fiscal difiere del valor menos el coste.')
+        return notes
+    if row['divisa'] != 'EUR':
+        raise ValueError('Solo se admite EUR en esta prueba.')
+    if kind == 'vl':
+        row['fecha_vl'] = day(row['fecha_vl'],es)
+        field(row,'fuente')
+        row['precio'] = format(number(row['precio'],es),'f')
+        if D(row['precio'])<=0 or row['tipo']!='VL':
+            raise ValueError('Se necesita un VL positivo.')
+        return notes
+    for key in ('fecha_operacion','fecha_valor'):
+        row[key] = day(row[key],es)
+    for key in ('cartera','referencia','fondo'):
+        field(row,key)
+    typ = row['tipo']
+    if typ not in SIGNS:
+        raise ValueError('Tipo de operación desconocido.')
+    if typ.startswith('TRASPASO'):
+        if field(row,'traspaso_id').startswith('EXT-'):
+            notes.append('Entrada o salida del ámbito local. Coste heredado e historial completo sin verificar.')
+    elif row['traspaso_id']:
+        raise ValueError('Identificador de traspaso en otra operación.')
+    costs = ['comisiones','gastos','impuestos','retenciones']
+    for key in ['bruto','neto','participaciones','precio',*costs]:
+        if row[key] or key in ('bruto','neto'):
+            row[key] = format(number(row[key],es),'f')
+    gross,net = D(row['bruto']), D(row['neto'])
+    if SIGNS[typ]:
+        if not row['participaciones'] or not row['precio'] or min(D(row['participaciones']),D(row['precio']))<=0:
+            raise ValueError('Faltan unidades o precio positivos.')
+        if abs(D(row['participaciones'])*D(row['precio'])-gross)>CENT:
+            notes.append('Unidades × precio difiere del bruto. Se respetan las unidades originales.')
+    if any(not row[key] for key in costs):
+        notes.append('Hay costes sin informar. Se conserva el neto declarado.')
+    charges = sum(D(row[k]) for k in costs if row[k])
+    if typ!='COMISION' and abs(gross+(1 if SIGNS[typ]>0 else -1)*charges-net)>CENT:
+        notes.append('El neto no coincide con el bruto y los costes declarados.')
+    if typ=='COMISION' and net<=0:
+        raise ValueError('Indica el coste en el neto de la comisión.')
+    return notes
+
+
+def parse(kind, text, es=False, attached=''):
+    """Devuelve las filas originales junto con sus valores normalizados."""
+    source = text.lstrip('\ufeff').splitlines(keepends=True)
+    reader = csv.reader(source,delimiter=';',strict=True)
+    fields = HEADERS[kind].split(';')
+    if next(reader,None)!=fields:
+        raise ValueError('Cabecera incorrecta. Usa el CSV de ejemplo con separador punto y coma.')
+    result = []
+    while True:
+        line = reader.line_num+1
+        values = next(reader,None)
+        if values is None:
+            break
+        if not values:
+            continue
+        if len(result)>=5000:
+            raise ValueError('Máximo de 5.000 filas por CSV.')
+        original = ''.join(source[line-1:reader.line_num]).rstrip('\r\n')
+        item = {'line':line,'source':kind,'raw':original}
+        try:
+            if len(values)!=len(fields):
+                raise ValueError('Número de columnas incorrecto.')
+            row=dict(zip(fields,(v.strip() for v in values)))
+            item['notes']=parse_row(kind,row,es,attached)
+            item['row']=row
+        except ValueError as exc:
+            item['error']=str(exc)
+        result.append(item)
+    if not result:
+        raise ValueError('Faltan filas después de la cabecera.')
+    return result
+
+
+def key_for(kind,row):
+    if kind=='mov':
+        branch = row['tipo'] if row['tipo'].startswith('TRASPASO') else 'ORDEN'
+        return row['cartera'],row['referencia'],branch
+    return row['isin'],row['fecha_vl']
+
+
+def equivalent(a,b):
+    numeric={'precio','participaciones','bruto','neto','comisiones','gastos','impuestos','retenciones'}
+    return all(a[k]==b[k] or (k in numeric and a[k] and b[k] and D(a[k])==D(b[k])) for k in a)
+
+
+def month_range(start, stop):
+    y,m=map(int,start.split('-'))
+    while f'{y:04}-{m:02}'<=stop:
+        yield f'{y:04}-{m:02}'
+        y,m=(y+1,1) if m==12 else (y,m+1)
+
+
+def evaluate(moves, prices):
+    with localcontext() as ctx:
+        ctx.prec=60
+        return _evaluate(moves,prices)
+
+
+def _evaluate(moves,prices):
+    """Cierres por ejecución. Un traspaso entre meses conserva el efectivo en tránsito."""
+    if not moves:
+        return [],[],[]
+    errors, warnings = [],[]
+    legs=defaultdict(list)
+    by_month=defaultdict(list)
+    quotes={}
+    for r in moves:
+        by_month[r['fecha_operacion'][:7]].append(r)
+        if r['traspaso_id'] and not r['traspaso_id'].startswith('EXT-'):
+            legs[r['cartera'],r['traspaso_id']].append(r)
+    for p in prices:
+        key=p['fecha_vl'][:7],p['isin']
+        if key not in quotes or p['fecha_vl']>quotes[key]['fecha_vl']:
+            quotes[key]=p
+    first=min(by_month)
+    last=max([*by_month,*(k[0] for k in quotes)])
+    months = list(month_range(first,last))
+    if len(months)>600:
+        return [],['El histórico supera 50 años. Revisa las fechas.'],[]
+    if len(months)*len({(r['cartera'],r['isin']) for r in moves})>25000:
+        return [],['Demasiadas posiciones y meses para esta demostración.'],[]
+    unresolved={}
+    for key,rows in legs.items():
+        out=[r for r in rows if r['tipo']=='TRASPASO_SALIDA']
+        inc=[r for r in rows if r['tipo']=='TRASPASO_ENTRADA']
+        if len(out)>1 or len(inc)>1:
+            errors.append('Rama repetida en el traspaso '+key[1])
+        elif not out or not inc:
+            unresolved[key]='Traspaso sin pareja: '+key[1]
+        elif out[0]['fecha_operacion']>inc[0]['fecha_operacion']:
+            errors.append('Entrada anterior a la salida en '+key[1])
+        elif D(out[0]['neto'])!=D(inc[0]['neto']):
+            unresolved[key]='Importes distintos en el traspaso '+key[1]
+    warnings.extend(unresolved.values())
+    units=defaultdict(D)
+    names,last_move={},{}
+    previous=D(0)
+    net_capital=D(0)
+    transit=D(0)
+    issues=set()
+    periods=[]
+    for month in months:
+        y,m=map(int,month.split('-'))
+        month_end=date(y,m,calendar.monthrange(y,m)[1])
+        added=removed=D(0)
+        for row in sorted(by_month[month],key=lambda r:(r['fecha_operacion'],-SIGNS[r['tipo']])):
+            typ=row['tipo']
+            sign=SIGNS[typ]
+            isin=row['isin']
+            ref=row['traspaso_id']
+            key=row['cartera'],ref
+            amount=D(row['neto'])
+            if sign:
+                position=row['cartera'],isin
+                units[position]+=sign*D(row['participaciones'])
+                names[position]=row['fondo']
+                last_move[position]=row['fecha_operacion']
+                if units[position]<0:
+                    errors.append('Saldo negativo en '+isin+' · '+row['fecha_operacion'])
+            if ref and not ref.startswith('EXT-'):
+                if key in unresolved:
+                    issues.add(unresolved[key])
+                else:
+                    transit-=sign*amount
+            elif typ in ('COMPRA','TRASPASO_ENTRADA','COMISION'):
+                added+=amount
+            else:
+                removed+=amount
+        net_capital+=added-removed
+        positions=[]
+        partial=transit
+        missing=[]
+        for pos,qty in sorted(units.items()):
+            if qty<=0:
+                continue
+            portfolio,isin=pos
+            price=quotes.get((month,isin))
+            if price and price['fecha_vl']<last_move[pos]:
+                price=None
+            valuation=None
+            if price is None:
+                missing.append(isin)
+            else:
+                valuation=qty*D(price['precio'])
+                partial+=valuation
+            positions.append(dict(name=names[pos],portfolio=portfolio,isin=isin,units=format(qty,'f'),
+                                  price=price and price['precio'],date=price and price['fecha_vl'],
+                                  source=price and price['fuente'],value=euros(valuation),
+                                  age=(month_end-date.fromisoformat(price['fecha_vl'])).days if price else None))
+        final=None if missing or issues else partial
+        profit=rate=None
+        if previous is not None and final is not None:
+            profit=final-previous-added+removed
+            if previous+added>0:
+                rate=euros(100*profit/(previous+added))
+        periods.append(dict(month=month,positions=positions,missing=sorted(set(missing)),
+            issues=sorted(issues),opening=euros(previous),inflow=euros(added),outflow=euros(removed),
+            transit=euros(transit),partial=euros(partial),closing=euros(final),profit=euros(profit),
+            rate=rate,cumulative=euros(None if final is None else final-net_capital)))
+        previous=final
+    return periods,errors,warnings

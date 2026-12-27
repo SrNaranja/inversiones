@@ -1,0 +1,169 @@
+"""Pruebas del libro de fondos con datos exclusivamente ficticios."""
+import contextlib
+import tempfile
+import unittest
+from pathlib import Path
+from entorno import servidor
+import importador
+from fondos import FISCAL
+
+
+class Fondos(unittest.TestCase):
+    def setUp(self):
+        tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.db=Path(tmp.name)/'demo.sqlite3'
+        servidor.prepare(self.db,True)
+        self.files=importador.examples()
+        self.mov=self.files['mov'].splitlines()
+        self.vl=self.files['vl'].splitlines()
+
+    def preview(self,files=None,action='import',**options):
+        request=dict(files=files or self.files,revision=servidor.funds(self.db)['revision'],action=action,**options)
+        result=servidor.funds(self.db,request)
+        return request,result
+
+    def save(self,files=None,action='import',**options):
+        request,result=self.preview(files,action,**options)
+        self.assertTrue(result['canSave'],result)
+        return servidor.funds(self.db,dict(request,confirm=result['token'],reviewed=True))
+
+    def test_historial(self):
+        req,plan=self.preview()
+        self.assertEqual(servidor.funds(self.db)['revision'],0)
+        first=self.save()
+        self.assertIsNone(servidor.funds(self.db,dict(req,confirm=plan['token'])))
+        jan,feb=first['periods']
+        self.assertEqual(jan['closing'],'1080.00')
+        self.assertEqual([x['units'] for x in feb['positions']],['8','6'])
+        self.assertEqual([feb[k] for k in ('closing','inflow','profit','cumulative')],['1238.00','110.00','48.00','128.00'])
+        _,dup=self.preview()
+        self.assertFalse(dup['canSave'])
+        self.assertEqual([x['status'] for x in dup['changes']],['duplicate']*7)
+        corrected={'vl':self.files['vl'].replace(';57;',';58;')}
+        req,plan=self.preview(corrected)
+        self.assertTrue(plan['review'])
+        with self.assertRaises(ValueError):
+            servidor.funds(self.db,dict(req,confirm=plan['token']))
+        self.assertEqual(servidor.funds(self.db),first)
+        second=self.save(corrected)
+        self.assertEqual(second['records']['mov'],first['records']['mov'])
+        self.assertEqual(second['periods'][1]['profit'],'54.00')
+        self.assertEqual(second['periods'][1]['closing'],'1244.00')
+        self.assertEqual(second['versions']['2024-02'][1]['period'],feb)
+        # Ensayo de versión intermedia de desarrollo con los datos ya cargados.
+        with contextlib.closing(servidor.open_existing(self.db)) as db:
+            db.executescript('DROP TABLE fund_closings; PRAGMA user_version=3;')
+        for _ in range(2):
+            servidor.prepare(self.db)
+            self.assertEqual(servidor.funds(self.db),second)
+        self.assertTrue(self.db.with_suffix('.v3.sqlite3').exists())
+        restored=self.db.parent/'traslado'/'demo.sqlite3'
+        restored.parent.mkdir()
+        with contextlib.closing(servidor.open_existing(self.db)) as db:
+            servidor.backup(db,restored)
+        self.assertEqual(restored.stat().st_mode & 0o777,0o600)
+        for _ in range(2):
+            servidor.prepare(restored)
+            self.assertEqual(servidor.funds(restored),second)
+        self.db=restored
+        self.assertEqual(self.save(action='undo')['periods'],first['periods'])
+        self.assertIsNone(self.save(action='undo')['active'])
+        self.assertEqual(self.save()['counts']['mov'],4)
+        self.assertIsNone(self.save(action='undo')['active'])
+
+    def test_errores(self):
+        for text in [self.files['mov'].replace('XX','ZZ'),self.files['mov'].replace('EUR','USD'),
+                     self.files['mov'].replace('COMPRA','VENTA'),self.files['mov'].replace('D04','D01'),
+                     self.files['mov'].replace('2024-01-02','2024-02-31'),'sin cabecera']:
+            req,plan=self.preview({'mov':text})
+            self.assertTrue(plan['errors'])
+            with self.assertRaises(ValueError):
+                servidor.funds(self.db,dict(req,confirm=plan['token'],reviewed=True))
+        self.assertEqual(servidor.funds(self.db)['revision'],0)
+        data=self.files['mov'].replace(';10;100;', ';10;101;')
+        req,plan=self.preview({'mov':data})
+        self.assertTrue(plan['review'])
+        with self.assertRaises(ValueError):
+            servidor.funds(self.db,dict(req,confirm=plan['token'],reviewed=True,files=self.files))
+        self.assertEqual(servidor.funds(self.db)['revision'],0)
+        req,plan=self.preview({'mov':self.files['mov']+'\n'+self.mov[1].replace('D01','D05')})
+        self.assertEqual(plan['counts']['mov'],5)
+
+    def test_borradores(self):
+        a=self.save({'mov':'\n'.join(self.mov[:3])})
+        self.assertIsNone(a['periods'][0]['closing'])
+        self.assertTrue(a['periods'][1]['issues'])
+        b=self.save()
+        self.assertEqual(b['periods'][1]['closing'],'1238.00')
+        _,c=self.preview({'vl':self.vl[0]+'\n01/03/2024;XX0000000010;112,5;EUR;VL;Demo'},es=True)
+        self.assertEqual(c['periods'][-1]['partial'],'900.00')
+        self.assertIsNone(c['periods'][-1]['profit'])
+        self.assertEqual(c['periods'][-1]['missing'],['XX0000000028'])
+
+    def test_fiscal(self):
+        data={'fiscal':FISCAL+'\n'+'01/02/2024;10,10;11,20;1,10\n'*2}
+        self.save()
+        b=self.save(data,attached='XX0000000010')
+        self.assertEqual(b['counts']['fiscal'],2)
+        self.assertEqual(b['periods'][1]['closing'],'1238.00')
+        self.assertFalse(self.preview(data,attached='XX0000000010')[1]['canSave'])
+
+    def test_transito(self):
+        mov=self.files['mov'].replace('2024-02-05','2024-01-30').replace('2024-02-06','2024-01-31')
+        a=self.save({'mov':mov,'vl':self.files['vl']})
+        self.assertEqual(a['periods'][0]['transit'],'220.00')
+        self.assertEqual(a['periods'][0]['closing'],'1084.00')
+        self.assertEqual(a['periods'][1]['transit'],'0.00')
+        self.assertEqual(a['periods'][1]['cumulative'],'128.00')
+
+    def test_ambitos(self):
+        # Misma referencia en dos carteras sintéticas. La venta no puede cruzar saldos.
+        extra=self.mov[1].replace(';Demo;',';Prueba;')
+        original=self.files['mov']+'\n'+extra
+        a=self.save({'mov':original,'vl':self.files['vl']})
+        self.assertEqual(a['counts']['mov'],5)
+        self.assertEqual(a['periods'][0]['closing'],'2160.00')
+        sale=self.mov[1].replace('D01','D099').replace('COMPRA','VENTA').replace('2024-01','2024-03')
+        _,bad=self.preview({'mov':self.mov[0]+'\n'+sale})
+        self.assertTrue(bad['errors'])
+
+    def test_revision_importes(self):
+        data=self.files['mov'].replace(';220;INT-DEMO',';219;INT-DEMO',1)
+        _,result=self.preview({'mov':data,'vl':self.files['vl']})
+        self.assertTrue(result['review'])
+        self.assertTrue(result['periods'][1]['issues'])
+        self.assertIsNone(result['periods'][1]['closing'])
+        data=self.files['mov'].replace(';10;100;', ';10;100.001;')
+        _,result=self.preview({'mov':data})
+        self.assertFalse(result['review'])
+        self.assertEqual(result['periods'][0]['positions'][0]['units'],'10')
+
+    def test_actualizacion_desde_demo(self):
+        with contextlib.closing(servidor.open_existing(self.db)) as db:
+            db.executescript("""DROP TABLE fund_closings;
+                DROP TABLE fund_batches;
+                INSERT INTO settings VALUES('accounts/23','[]',2);
+                INSERT INTO revisions SELECT * FROM settings;
+                PRAGMA user_version=2;""")
+        servidor.prepare(self.db)
+        self.assertEqual(servidor.state(self.db)['accounts/23']['revision'],2)
+        self.assertTrue(self.db.with_suffix('.v2.sqlite3').exists())
+        self.assertEqual(servidor.funds(self.db)['revision'],0)
+        self.assertEqual(self.save()['counts']['mov'],4)
+
+    def test_venta(self):
+        sale=self.mov[1].replace('D01','D08').replace('COMPRA','VENTA').replace('2024-01','2025-01')
+        dividend='2024-01-03;2024-01-04;Demo;D09;DIVIDENDO;XX0000000010;Fondo Azul;;;EUR;20;0;0;0;3;17;'
+        fee='2024-01-04;2024-01-05;Demo;D10;COMISION;XX0000000010;Fondo Azul;;;EUR;5;0;0;0;0;5;'
+        data='\n'.join(self.mov[:2]+[sale,dividend,fee])
+        a=self.save({'mov':data,'vl':self.files['vl']})
+        self.assertEqual(len(a['periods']),13)
+        self.assertEqual(a['periods'][0]['profit'],'92.00')
+        self.assertEqual(a['periods'][-1]['closing'],'0.00')
+        self.assertEqual(a['periods'][-1]['cumulative'],'12.00')
+        self.assertIsNone(a['periods'][-1]['profit'])
+
+
+if __name__=='__main__':
+    unittest.main()
