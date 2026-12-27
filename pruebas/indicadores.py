@@ -19,10 +19,15 @@ def verify(p, url):
     assert '59.890' in p.inner_text('.wealth')
     assert '48.640' in p.inner_text('.wealth')
     assert '11.250' in p.inner_text('.wealth')
+    assert p.locator('.quick-link').count()==10
+    assert p.locator('nav button').count()==7
+    assert p.locator('table').count()==0
+    p.locator('.health button').first.click()
     assert p.locator('.risk-card').count()==2
+    p.locator('nav').get_by_text('Inversiones',exact=True).click()
     assert p.locator('.positions tbody tr').count()==6
     assert p.evaluate('document.documentElement.scrollWidth <= innerWidth')
-    p.locator('.wealth-tabs').get_by_text('Objetivos').click()
+    p.locator('nav').get_by_text('Planificación').click()
     p.fill('[name=variable]','50')
     p.locator('#goal-form button').click()
     assert '100 %' in p.inner_text('#goal-form [role=alert]')
@@ -31,12 +36,14 @@ def verify(p, url):
     p.fill('[name=mensual]','1000')
     p.select_option('[name=indice]','1')
     p.locator('#goal-form button').click()
-    p.wait_for_selector('.performance')
+    p.wait_for_selector('#saved-goals')
     p.reload()
-    p.wait_for_selector('.performance')
-    assert 'S&P 500' in p.inner_text('.performance')
+    p.wait_for_selector('.kpi-cards')
     assert '11,3 meses' in p.inner_text('.kpi-cards')
     assert '50,00 %' in p.inner_text('.kpi-cards')
+    p.locator('nav').get_by_text('Resumen').click()
+    assert 'S&P 500' in p.inner_text('.performance')
+    assert 'Pendiente de aportar' in p.inner_text('.alerts')
     p.locator('nav').get_by_text('Movimientos').click()
     assert p.locator('tbody tr').count()==6
     assert not p.locator('.filter').count()

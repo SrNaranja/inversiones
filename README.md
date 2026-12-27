@@ -1,4 +1,4 @@
-# Inversiones · Demostración 0.5
+# Inversiones · Demostración 0.6
 
 Aplicación de prueba en español para una única cartera y sus cuentas. Utiliza exclusivamente datos ficticios. El prototipo aún no tiene autenticación para datos privados ni paquete instalable en Home Assistant OS.
 
@@ -20,11 +20,13 @@ El servidor escucha en el bucle local. La opción de demostración Cloud se rese
 
 ## Qué probar
 
-- **Resumen** incluye patrimonio total, inversiones, efectivo, rentabilidad y el resto de indicadores. El botón ⇄ del gráfico alterna entre patrimonio financiero e inversiones frente a capital aportado.
-- **Patrimonio** mantiene las vistas General, Reparto, Riesgo y Cuentas. Los valores coinciden con los del Resumen. Propiedades y otros bienes quedan para una ampliación posterior.
-- **Objetivos** permite configurar el reparto deseado, gastos esenciales, reserva comprometida, cobertura, aportación y referencia simulada. Son metas globales para evaluar todos los meses. No crean operaciones.
-- **Cuentas** permite editar saldos ficticios en el mes elegido. Los cambios se reflejan en ambas vistas. Una cuenta añadida solo pertenece al cierre en el que se registra.
-- **Comparar** permite consultar por fecha una inversión, la cartera y un índice simulado. Las gráficas usan cierres mensuales y estimaciones Dietz. La TIR personal se presenta aparte.
+- **Resumen** reúne el patrimonio, cuatro indicadores de rendimiento, dos gráficos y tres indicadores de seguimiento. Cada cifra abre su detalle. Se avisa si faltan aportaciones o cobertura, o si alguna clase se desvía al menos cinco puntos porcentuales del objetivo.
+- **Inversiones** permite filtrar y ordenar posiciones, abrir sus fichas y consultar el coste anual simulado.
+- **Rentabilidad** agrupa evolución, comparativa, riesgo y calendario. Se pueden comparar una o dos inversiones con la cartera y un índice simulado. El calendario alterna entre euros y porcentajes. Cada año termina en el último mes disponible, sin rellenar meses futuros.
+- **Movimientos** presenta las operaciones de la única cartera para el mes seleccionado.
+- **Patrimonio** mantiene las vistas General, Distribución y Cuentas. Permite editar saldos ficticios por mes. Las propiedades, otras deudas y bienes quedan para más adelante.
+- **Planificación** permite ajustar reparto, gastos esenciales, reserva comprometida, cobertura, aportación y referencia simulada. Son metas globales para evaluar todos los meses. No crean operaciones.
+- **Informes** permite copiar el cierre y descargar el informe en Markdown o el detalle de valoraciones en CSV.
 
 La cartera y los índices de esta versión son escenarios fijos de prueba. Solo los objetivos y saldos editados se conservan en SQLite. No hay integración bancaria ni consulta de precios. No introduzcas datos reales.
 
@@ -43,6 +45,7 @@ python pruebas/concepto.py
 python pruebas/comparar.py
 python pruebas/patrimonio.py
 python pruebas/indicadores.py
+python pruebas/panel.py
 ```
 
 El ensayo de portabilidad usa los CSV sintéticos en un esquema de referencia. El flujo completo de movimientos, importación, conciliación y recuperación de posiciones de la aplicación sigue pendiente. Consulta [Estado](ESTADO.md), [Indicadores y plan de Home Assistant](KPI_Y_HOME_ASSISTANT.md) y [Requisitos](REQUISITOS.md).

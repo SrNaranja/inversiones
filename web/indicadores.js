@@ -44,28 +44,6 @@ function returnStrip(k){
     ['Beneficio total',signed(values[end]-cap(end)),money(cap(end))+' aportados',tone(values[end]-cap(end))]
   ],'performance')
 }
-function kpiDetail(k){
-  const c=k.caida,prev=(end-1)%12+1
-  const items=[
-    ['Caída máxima',signedRate(c?.peor),c?`${periodName(c.inicio)} a ${periodName(c.fondo)} · ${c.meses===null?'Sin recuperar':c.meses+' meses hasta recuperar'}`:'Sin serie completa'],
-    ['Volatilidad anualizada',signedRate(k.volatilidad),'Provisional · '+end+' de 36 meses'],
-    ['Concentración · 3 mayores',pct(k.concentracion),k.mayor.name+' · '+pct(k.mayor.weight)],
-    ['Coste anual estimado',money(k.coste),pct(100*k.coste/values[end])+' del valor invertido'],
-    ['Cobertura',k.cobertura==null?'—':numberES(k.cobertura)+' meses',k.cobertura==null?'Define tus gastos':k.pendiente?'Faltan '+money(k.pendiente):'Meta alcanzada · '+plan.meses+' meses'],
-    ['Plan mensual',k.cumplimiento==null?'Sin meta':pct(k.cumplimiento),money(contribution)+' de '+money(plan.mensual)],
-    ['Beneficio del año',signed(values[end]-values[end-prev]-prev*contribution),'Aportado este año · '+money(prev*contribution)],
-    ['Caída actual',signedRate(c?.actual),'Desde el máximo de la serie']
-  ]
-  return `<section class="kpi-detail"><div class="row"><h2>Indicadores y objetivos</h2><button class="link" onclick="go(9)">Editar objetivos →</button></div>
-    <div class="kpi-cards">${items.map(([name,value,note])=>`<div><small>${name}</small><b>${value}</b><small>${note}</small></div>`).join('')}</div>
-    <p class="plan-line">Aportaciones del año · ${money(prev*contribution)} de ${money(prev*plan.mensual)} previstos · ${money(Math.max(0,plan.mensual-contribution))} pendientes este mes</p>
-    <details class="method"><summary>Cómo interpretar los indicadores</summary>
-      <p>La TIR personal usa el saldo inicial, las aportaciones del día 5 y el valor final con fechas reales del calendario y base de 365 días. Solo se muestra con un año completo de flujos simulados.</p>
-      <p>El rendimiento de la cartera enlaza estimaciones mensuales Dietz. La caída se mide desde máximos de esa serie y la recuperación desde el mínimo. La volatilidad usa la desviación típica muestral mensual multiplicada por la raíz de 12. Es provisional hasta disponer de 36 meses.</p>
-      <p>La concentración se mide por posición y no por empresa subyacente. El coste es una estimación con tarifas ficticias del escenario, sin volver a restarlo de la rentabilidad. Se excluyen los saldos de cuentas de los indicadores de inversión.</p>
-      <p>La cobertura usa el líquido menos la reserva comprometida, dividido por los gastos esenciales. La desviación se expresa en puntos porcentuales respecto al objetivo de cada clase financiera.</p>
-    </details></section>`
-}
 function deviationTable(k){
   if(!k.desvio) return '<section>Faltan clasificaciones para comparar con el objetivo.</section>'
   return '<div class="deviation">'+table('Reparto financiero frente al objetivo',
@@ -85,7 +63,7 @@ function goalPage(){
       ${fields.map(([id,label])=>`<label>${label}<input required type="number" step="${id==='meses'?1:0.01}" min="0" max="${['fija','variable','liquido'].includes(id)?100:id==='meses'?120:99999999}" name="${id}" value="${plan[id]}"></label>`).join('')}
       <label>Índice simulado<select name="indice">${benchmarks.map(([label],i)=>`<option value="${i}" ${plan.indice===i?'selected':''}>${label}</option>`).join('')}</select></label>
     </div><div class="row"><span role="alert"></span><button class="primary">Guardar objetivos</button></div></form></section>
-    ${deviationTable(calcularIndicadores(end,plan))}`
+    <div role="status" id="saved-goals"></div>`
 }
 async function saveGoals(event){
   event.preventDefault()
@@ -98,5 +76,86 @@ async function saveGoals(event){
   if(!await persistDemo('plan',data)) return
   plan=data
   comparisonState.benchmark=plan.indice
-  go(financialParent)
+  render()
+  $('#saved-goals').textContent='Objetivos guardados. '+storeLabel
+}
+
+function cards(items){
+  return `<section class="summary-cards"><div class="kpi-cards">${items.map(([name,value,note])=>
+    `<div><small>${name}</small><b>${value}</b><small>${note}</small></div>`).join('')}</div></section>`
+}
+function investmentPage(){
+  const k=calcularIndicadores(end,plan)
+  return `${filters()}${positions()}<div class="two-col">${distribution()}
+    <section><h2>Coste anual estimado de la cartera</h2><div class="big">${money(k.coste)}</div>
+      <p>${pct(k.coste*100/values[end])} del valor invertido · ${assets.length} posiciones.</p>
+      <p>Estimación con tarifas ficticias. Los costes no se vuelven a descontar de la rentabilidad.</p>
+      <button class="link" onclick="go(7)">Consultar concentración y riesgo →</button>
+    </section></div>`
+}
+function performancePage(){
+  const k=calcularIndicadores(end,plan)
+  const count=(end-1)%12+1
+  const yearly=values[end]-values[end-count]-contribution*count
+  return `${returnStrip(k)}
+    <div class="two-col">${evolution()}${monthly()}</div>
+    ${cards([
+      ['Beneficio del mes',signed(result(end)),signedRate(rentabilidadCartera(end))+' mensual'],
+      ['Beneficio del año',signed(yearly),money(count*contribution)+' aportados'],
+      ['Capital aportado',money(cap(end)),'Desde '+periodName(0)],
+      ['Valor de cartera',money(values[end]),date(end)]
+    ])}
+    <details class="method"><summary>Cómo se calculan los rendimientos</summary>
+      <p>La TIR personal utiliza las aportaciones del día 5, el valor inicial y el cierre, con base de 365 días. Solo se muestra con al menos un año completo.</p>
+      <p>La rentabilidad de la cartera enlaza estimaciones Dietz mensuales sin contar las aportaciones como ganancias. No incluye las cuentas. El beneficio se expresa en euros y excluye las aportaciones.</p>
+    </details>`
+}
+function riskDetails(){
+  const k=calcularIndicadores(end,plan), c=k.caida
+  return cards([
+    ['Caída máxima',signedRate(c?.peor),c?periodName(c.inicio)+' – '+periodName(c.fondo):'Sin serie completa'],
+    ['Caída actual',signedRate(c?.actual),'Desde el último máximo'],
+    ['Recuperación',c?.meses==null?'Pendiente':c.meses+' meses','Desde el mínimo de la peor caída'],
+    ['Volatilidad anualizada',signedRate(k.volatilidad),'Provisional · '+end+' de 36 meses'],
+    ['Concentración · 3 mayores',pct(k.concentracion),'Por posición'],
+    ['Mayor posición',pct(k.mayor.weight),k.mayor.name]
+  ])+`<p class="footnote">Las caídas se calculan con cierres mensuales ajustados por aportaciones. La volatilidad usa la desviación típica muestral de los rendimientos mensuales multiplicada por la raíz de 12.</p>`+riskPage()
+}
+function planningPage(){
+  const k=calcularIndicadores(end,plan)
+  const n=(end-1)%12+1,available=Math.max(0,cash(end)-plan.reserva)
+  return cards([
+    ['Cobertura',k.cobertura==null?'—':numberES(k.cobertura)+' meses',k.cobertura==null?'Define tus gastos':k.pendiente?'Faltan '+money(k.pendiente):'Meta alcanzada · '+plan.meses+' meses'],
+    ['Fondo disponible',money(available),'Objetivo · '+money(plan.gastos*plan.meses)],
+    ['Cumplimiento mensual',k.cumplimiento==null?'Sin meta':pct(k.cumplimiento),money(contribution)+' de '+money(plan.mensual)],
+    ['Plan del año',money(n*contribution),'Objetivo hasta hoy · '+money(n*plan.mensual)]
+  ])+`<p class="footnote">Pendiente este mes · ${money(Math.max(0,plan.mensual-contribution))}. La cobertura descuenta el líquido comprometido antes de dividir entre los gastos esenciales.</p>`+
+    deviationTable(k)+goalPage()
+}
+let eurosMode=false
+function calendarPage(){
+  const series=Array.from({length:end},(_,i)=>i+1)
+  const limit=Math.max(...series.map(t=>Math.abs(eurosMode?result(t):rentabilidadCartera(t))))
+  const value=n=>eurosMode?signed(n):signedRate(n)
+  function cell(t){
+    if(t>end) return '<td class="future">—</td>'
+    const v=eurosMode?result(t):rentabilidadCartera(t)
+    const color=v<0?'192,57,79':'14,143,102'
+    const alpha=limit && v!==0 ? .08+.3*Math.abs(v)/limit : 0
+    return `<td style="background:rgba(${color},${alpha})"><span>${date(t).split(' ')[0]}</span>${value(v)}</td>`
+  }
+  const years=Array.from({length:Math.ceil(end/12)},(_,y)=>{
+    const start=y*12
+    const included=series.slice(start,start+12)
+    const acc=eurosMode?included.reduce((s,t)=>s+result(t),0):acumular(included.map(rentabilidadCartera)).at(-1)-1
+    return `<tr><th scope="row">${2024+y}</th>${Array.from({length:12},(_,i)=>cell(start+i+1)).join('')}
+      <td class="annual-total"><span>Acumulado</span>${value(acc)}</td></tr>`
+  }).join('')
+  return `<section class="calendar">
+    <div class="row"><h2>${eurosMode?'Beneficio mensual':'Rentabilidad mensual'}</h2>
+      <div class="ranges">${[false,true].map(mode=>`<button class="${eurosMode===mode?'on':''}" aria-pressed="${eurosMode===mode}" onclick="eurosMode=${mode};render()">${mode?'Euros':'Porcentaje'}</button>`).join('')}</div>
+    </div>
+    <table><thead><tr><th>Año</th>${months.map(m=>'<th>'+m.slice(0,3)+'</th>').join('')}<th>Acum.</th></tr></thead><tbody>${years}</tbody></table>
+    <p class="footnote">El color se intensifica con la magnitud de la ganancia o pérdida. El acumulado llega hasta el cierre seleccionado. ${eurosMode?'Los importes excluyen aportaciones.':'Los rendimientos Dietz se enlazan geométricamente.'}</p>
+  </section>`
 }

@@ -40,15 +40,53 @@ async function persistDemo(key,data){
     return false
   }
 }
+function summaryButton(label,value,note,handler,css=''){
+  return `<button class="quick-link" onclick="${handler}"><small>${label}</small>
+    <b class="${css}">${value}</b><small>${note}</small></button>`
+}
+function compareYear(){
+  Object.assign(comparisonState,{months:12,benchmark:plan.indice,base:0})
+  visibleLines.fill(true)
+  go(5)
+}
+function alerts(k){
+  const items=[]
+  const drift=k.desvio?.find(p=>Math.abs(p.distancia)>=5)
+  if(!k.desvio || snapshots[end].some(p=>!Number.isFinite(p.value))) items.push([1,'Revisa las valoraciones de este cierre'])
+  if(drift) items.push([9,drift.label+' · '+pointsLabel(drift.distancia)+' del objetivo'])
+  if(k.pendiente>0) items.push([9,'Faltan '+money(k.pendiente)+' para la cobertura objetivo'])
+  if(plan.mensual>contribution) items.push([9,'Pendiente de aportar · '+money(plan.mensual-contribution)])
+  return items.length?`<aside class="alerts" aria-label="Avisos">${items.map(([i,msg])=>`<button onclick="go(${i})">${msg} →</button>`).join('')}</aside>`:''
+}
+function mixSummary(){
+  const parts=allocationAt(end)
+  if(!parts) return '<section>Falta clasificar alguna posición.</section>'
+  return `<section class="summary-mix"><div class="row"><h2>Distribución</h2><button class="link" onclick="go(6)">Ver detalle →</button></div>
+    <div class="summary-donut" style="background:conic-gradient(${allocationGradient(parts)})">
+      <button onclick="go(6)" aria-label="Ver distribución del patrimonio"><strong>${pct(parts[1].weight)}</strong><small>Renta variable</small></button>
+    </div><div>${[1,0,2].map(i=>`<button class="allocation row" onclick="go(${i===2?8:6})">${classNameTag(parts[i])}<b>${pct(parts[i].weight)}</b></button>`).join('')}</div>
+    </section>`
+}
 function homePage(){
-  const k=calcularIndicadores(end,plan)
-  const {headline,groups,bank}=financialOverview()
-  return `${headline}<div class="row section-title"><h2>Rentabilidad de las inversiones</h2>
-    <button class="link" onclick="comparisonState.benchmark=plan.indice;go(5)">Comparar →</button></div>${returnStrip(k)}
-    <div class="grid">${evolution()}${monthly()}${distribution()}</div>
-    ${positions()}
-    <div class="wealth-grid summary-tables">${groups}${bank}</div>
-    ${kpiDetail(k)}${deviationTable(k)}
-    <div class="row section-title"><h2>Riesgo financiero</h2><button class="link" onclick="go(7)">Ver escenario →</button></div>
-    <div class="wealth-duo">${scoreCard(true)}${scoreCard(false)}</div>`
+  const k=calcularIndicadores(end,plan), risk=riskAt(end,true)
+  const total=wealth(end),gain=values[end]-cap(end),diff=total-wealth(end-1)
+  const compare=k.diferencia===null?'—':pointsLabel(k.diferencia)
+  return `<div class="dashboard">
+    <section class="quick wealth">
+      ${summaryButton('Patrimonio total',money(total),signed(diff)+' este mes','go(4)')}
+      ${summaryButton(dot(0)+' Inversiones',money(values[end]),pct(values[end]*100/total)+' del total','go(1)')}
+      ${summaryButton(dot(2)+' Líquido en cuentas',money(cash(end)),pct(cash(end)*100/total)+' del total','go(8)')}
+    </section>
+    <section class="quick performance">
+      ${summaryButton('Beneficio acumulado',signed(gain),'Desde el inicio','go(10)',tone(gain))}
+      ${summaryButton('Rentabilidad · 12 meses',signedRate(k.doce),'Bruta estimada','go(10)',tone(k.doce))}
+      ${summaryButton('TIR personal',signedRate(k.tir),'Anualizada desde el inicio','go(10)',tone(k.tir))}
+      ${summaryButton('Frente al índice · 12M',compare,benchmarks[plan.indice][0],'compareYear()',tone(k.diferencia))}
+    </section>
+    <div class="quick-charts">${evolution()}${mixSummary()}</div>
+    <section class="quick health">
+      ${summaryButton('Riesgo patrimonial',risk?risk.score+' / 5 · '+riskLevels[risk.score-1]:'—','Escala simulada','go(7)')}
+      ${summaryButton('Cobertura',k.cobertura==null?'—':numberES(k.cobertura)+' meses','Objetivo · '+plan.meses+' meses','go(9)')}
+      ${summaryButton('Plan mensual',money(contribution)+' / '+money(plan.mensual),k.cumplimiento==null?'Sin objetivo':pct(k.cumplimiento)+' aportado','go(9)')}
+    </section>${alerts(k)}</div>`
 }

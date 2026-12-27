@@ -51,6 +51,10 @@ def exercise(page, width,url):
         assert page.locator('.annual-bars b').count()==3
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         assert page.evaluate('document.querySelector(".scroll").scrollWidth <= document.querySelector(".scroll").clientWidth+1')
+    page.select_option('select[data-control=other]', '2')
+    assert page.locator('.return-plot polyline').count()==4
+    assert page.locator('tbody tr').count()==4
+    page.select_option('select[data-control=other]', '-1')
     page.select_option('select[data-control=benchmark]', '1')
     assert 'S&P 500' in page.inner_text('tbody')
     for period in ['1M','3M','6M']:

@@ -33,23 +33,29 @@ def check_page(page,url):
         expected = date(2024 + t // 12, t % 12 + 1, 1) - timedelta(days=1)
         assert expected.strftime('%-d/%-m/%Y') in page.inner_text('#statusLine')
         assert str(expected.year) in page.inner_text('option:checked')
-        assert page.locator('.bars button').count() == 12
+        assert page.locator('.quick-charts section').count() == 2
         total, close_values[t], liquid = amount_list(page.locator('.wealth b'))
         assert total == close_values[t] + liquid
-        assert page.locator('.summary-tables tbody tr').count() == 6
+        assert page.locator('table').count() == 0
+        check_width(page)
+        nav('Inversiones')
         rows = page.locator('.positions tbody tr')
         assert rows.count() == 6 and rows.filter(has_text='Metal').count() == 1
         assert sum(amount_list(rows.locator('td:nth-child(5)'))) == close_values[t]
         check_width(page)
+        nav('Resumen')
 
     assert close_values[12] == 38200 and close_values[24] == 48640
+    nav('Rentabilidad')
+    assert page.locator('.bars button').count() == 12
     page.locator('.bars button').nth(1).click()
     assert 'Febrero 2025' in page.inner_text('.readout')
-    page.locator('#sort-name').click()
-    assert page.locator('td button').first.inner_text().startswith('Brisa')
     page.get_by_text("Todo", exact=True).click()
     page.locator('.plot').press('ArrowLeft')
     assert 'Noviembre 2025' in page.inner_text('.tip')
+    nav('Inversiones')
+    page.locator('#sort-name').click()
+    assert page.locator('td button').first.inner_text().startswith('Brisa')
     page.locator('button.allocation').nth(1).click()
     assert page.locator('tbody tr').count() == 1
     assert 'MyInvestor Metal' in page.inner_text('tbody')

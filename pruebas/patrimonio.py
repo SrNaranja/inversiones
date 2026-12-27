@@ -26,13 +26,14 @@ def exercise(p,url):
         Math.abs(parts.reduce((sum,c)=>sum+c.weight,0)-100)<1e-8 &&
         Math.abs(parts[0].amount+parts[1].amount-values[t])<1e-8
     })""")
-    switch('Reparto')
+    switch('Distribución')
     assert p.locator('.month-stack').count()==12
     assert '69,70 %' in p.inner_text('.mix-list')
     p.locator('.month-stack').first.click()
     assert 'Enero 2025' in p.inner_text('#mix-readout')
-    switch('Riesgo')
+    p.get_by_text('Ver riesgo →',exact=True).click()
     assert p.evaluate('[riskAt(end,true).score,riskAt(end,false).score,riskAt(end,false).loss]') == [4,5,10780.48]
+    p.locator('nav').get_by_text('Patrimonio',exact=True).click()
     switch('Cuentas')
     p.locator('.account-item button').first.click()
     save('-30')
@@ -47,10 +48,11 @@ def exercise(p,url):
     p.select_option('.date select','24')
     switch('General')
     assert '82.640,25' in p.inner_text('.wealth')
-    switch('Reparto')
+    switch('Distribución')
     assert '34.000,25' in p.inner_text('.mix-list')
-    switch('Riesgo')
+    p.get_by_text('Ver riesgo →',exact=True).click()
     assert p.evaluate('[riskAt(end,true).score,riskAt(end,false).score]') == [3,5]
+    p.locator('nav').get_by_text('Patrimonio',exact=True).click()
     switch('Cuentas')
     p.get_by_text('+ Añadir cuenta',exact=True).click()
     p.fill('input[name=alias]','Cuenta diaria')

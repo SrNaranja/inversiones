@@ -6,22 +6,25 @@ const tone = n => n<0?'negative':'positive'
 const months = 'Enero Febrero Marzo Abril Mayo Junio Julio Agosto Septiembre Octubre Noviembre Diciembre'.split(' ')
 const date = i => months[(i+11)%12]+' '+(2023+Math.ceil(i/12))
 const dot = i => `<span class="dot" style="background:${palette[i]}"></span>`
-const titles = ['Resumen','Inversiones','Movimientos','Informes','Patrimonio','Comparar','Reparto','Riesgo','Cuentas','Objetivos']
-const routes = titles.map(t => t.toLowerCase())
-const currentPage = () => Math.max(0, routes.indexOf(location.hash.slice(1)))
+const titles = ['Resumen','Inversiones','Movimientos','Informes','Patrimonio','Comparativa','Distribución','Riesgo','Cuentas','Planificación','Rentabilidad','Calendario']
+const routes = ['resumen','inversiones','movimientos','informes','patrimonio','comparar','reparto','riesgo','cuentas','objetivos','rentabilidad','calendario']
+const sections = [0,1,10,2,4,9,3]
+const subpages = {10:[10,5,7,11],4:[4,6,8]}
+function currentPage(){
+  const slug=location.hash.slice(1)
+  if(slug==='planificacion') return 9
+  return Math.max(0,routes.indexOf(slug))
+}
 let end=24, range=12, page=currentPage(), filter=-1
 let order='value', direction=-1
-
-let financialParent=page===0?0:window.history.state?.financialParent??4
 function go(i,type=-1){
-  if(i===0||i===4) financialParent=i
   filter=type
-  if(page!==i) window.history.pushState({financialParent},'','#'+routes[i])
+  if(page!==i) window.history.pushState(null,'','#'+routes[i])
   page=i
   render()
   scrollTo(0,0)
 }
-window.onpopstate=e=>{page=currentPage(); financialParent=e.state?.financialParent??(page===0?0:4); filter=-1; render()}
+window.onpopstate=()=>{page=currentPage(); filter=-1; render()}
 function sortBy(key){
   direction = key===order ? -direction : key==='name'?1:-1
   order=key
@@ -115,7 +118,7 @@ function distribution(){
     <div>${categories.map((name,i)=>`<button class="row allocation" onclick="go(1,${i})">
       <span class="name">${dot(i)}${name}</span><b>${pct(groupValue(i,end)*100/values[end])}</b></button>`).join('')}</div></div></section>`
 }
-function financialOverview(){
+function patrimony(){
   const total=wealth(end), liquid=cash(end), invested=values[end]
   const pctOfTotal=v=>pct(100*v/total)
   const overview=metrics([
@@ -131,10 +134,6 @@ function financialOverview(){
       money(groupValue(k,end)),pctOfTotal(groupValue(k,end))]),
     '<button class="link" onclick="go(1)">Ver posiciones →</button>')
   const headline=`${overview}<div class="balance" style="background:linear-gradient(to right,var(--wine) ${100*invested/total}%,#427e80 0)"></div>`
-  return {headline,bank,groups}
-}
-function patrimony(){
-  const {headline,groups,bank}=financialOverview()
   return `${headline}<div class="wealth-grid">${evolution()}${groups}</div>${bank}`
 }
 function movements(){
@@ -148,7 +147,9 @@ function report(){
     'Cierre: '+money(values[end]),'',...snapshots[end].map(p=>p.name+' · '+money(p.value)),'',
     'Líquido en cuentas: '+money(cash(end)),'Patrimonio total: '+money(wealth(end))]
   return `<section><h2>${date(end)}</h2><pre>${lines.join('\n')}</pre>
-    <button class="primary" onclick="copyReport(this)">Copiar resumen para ChatGPT</button></section>`
+    <button class="primary" onclick="copyReport(this)">Copiar resumen para ChatGPT</button>
+    <button onclick="downloadReport('md')">Descargar Markdown</button>
+    <button onclick="downloadReport('csv')">Descargar CSV</button></section>`
 }
 async function copyReport(b){
   try{
@@ -159,11 +160,10 @@ async function copyReport(b){
     b.textContent='Texto seleccionado · Copia manualmente'
   }
 }
-let showCash=true
 function evolution(){
-  const total=page===4||(!page&&showCash)
+  const total=page===4||page===0
   const labels=total?['Total financiero','Inversiones']:['Valor de cartera','Capital aportado']
-  return `<section><div class="row"><h2>${page===4?'Evolución financiera':`<button class="mode" onclick="showCash=!showCash;render()" title="Cambiar serie">${total?'Total financiero':'Inversiones'} ⇄</button>`}</h2>
+  return `<section><div class="row"><h2>${total?'Evolución patrimonial':'Capital y valoración'}</h2>
     <div class="ranges">${[3,6,12,24].map(r=>`<button aria-pressed="${r===range}" class="${r===range?'on':''}" onclick="range=${r};render()">${({3:'3M',6:'6M',12:'1A',24:'Todo'})[r]}</button>`).join('')}</div></div>
     <div class="plot" tabindex="0" aria-label="Evolución mensual. Usa las flechas para consultar valores"></div>
     <div class="legend"><span>${labels[0]}</span><span>${labels[1]}</span></div></section>`
@@ -181,7 +181,7 @@ function monthly(){
  }).join('')}</div><div class="readout" aria-live="polite"></div></section>`
 }
 function chart(){
-const total=page===4||(!page&&showCash)
+const total=page===4||page===0
 const primary=t=>total?wealth(t):values[t]
 const secondary=t=>total?values[t]:cap(t)
 let p=$('.plot'),w=p.clientWidth-64,h=p.clientHeight-40,a=Math.max(0,end-range),n=end-a,lo=Math.floor(Math.min(...values.slice(a,end+1).map((_,i)=>secondary(i+a)))/2000)*2000,step=Math.ceil((Math.max(...values.slice(a,end+1).map((_,i)=>primary(i+a)))-lo)/4000)*1000
@@ -196,24 +196,35 @@ function show(i){idx=Math.max(a,Math.min(end,i));t.hidden=false;t.innerHTML=date
 p.onpointermove=e=>show(a+Math.round((e.clientX-p.getBoundingClientRect().left-54)*n/w));p.onpointerleave=p.onblur=()=>t.hidden=true;p.onkeydown=e=>{if(e.key.startsWith('Arrow'))show(idx+(e.key==='ArrowLeft'?-1:1))}}
 function render(){
   if(!loadedDemo) return
-  const inWealth=page===0||page===4||page>=6
-  const active=page>=6?financialParent:page
-  $('nav').innerHTML=[0,1,5,2,3,4].map(i=>`<button ${active===i?'aria-current="page" class="on"':''} onclick="go(${i})">${titles[i]}</button>`).join('')
-  $('h1').textContent=['Mi cartera','Inversiones','Movimientos','Informe mensual','Patrimonio','Comparar rentabilidad','Reparto financiero','Riesgo financiero','Cuentas','Objetivos'][page]
-  document.title='Inversiones · '+$('h1').textContent
-  const coverage=page===5?'Índices simulados en EUR':inWealth?accountCoverage(end):'6 de 6 posiciones'
+  const active=sections.find(i=>i===page||subpages[i]?.includes(page))
+  $('nav').innerHTML=sections.map(i=>`<button ${active===i?'aria-current="page" class="on"':''} onclick="go(${i})">${titles[i]}</button>`).join('')
+  $('h1').textContent=page===0?'Mi cartera':titles[active]
+  document.title='Inversiones · '+titles[page]
+  const coverage=page===5?'Índices simulados en EUR':accountCoverage(end)
   $('#statusLine').textContent='Cierre del '+new Date(2024,end,0).toLocaleDateString('es-ES')+' · '+coverage
-  const views=[
-    homePage,
-    ()=>filters()+positions(),movements,report,patrimony,comparison,allocationPage,riskPage,accountPage,goalPage
-  ]
-  $('#content').innerHTML=(inWealth?wealthTabs():'')+views[page]()
+  const views=[homePage,investmentPage,movements,report,patrimony,comparison,allocationPage,riskDetails,accountPage,planningPage,performancePage,calendarPage]
+  const tabs=subpages[active]?.map(i=>{
+    const label=i===4?'General':i===10?'Evolución':titles[i]
+    return `<button onclick="go(${i})" aria-pressed="${page===i}">${label}</button>`
+  }).join('')
+  document.body.dataset.view=routes[page]
+  $('#content').innerHTML=(tabs?`<div class="wealth-tabs" role="group" aria-label="${titles[active]}">${tabs}</div>`:'')+views[page]()
   if($('.plot')) chart()
   if(page===5) drawReturns()
-  if(!page) inspectBar(end)
+  if(page===10) inspectBar(end)
 }
 for(let i=24;i>=12;i--) $('select').add(new Option(date(i),i))
 $('select').onchange=e=>{end=+e.target.value;render()}
 window.onresize=()=>{if($('.plot')) chart()
   if(page===5) drawReturns()}
 loadDemo()
+
+function downloadReport(format){
+  const csv=['mes;inversion;valor_eur',...snapshots[end].map(p=>[date(end),p.name,p.value.toFixed(2)].join(';'))]
+  const text=format==='csv'?csv.join('\r\n'):'# '+date(end)+'\n\n'+$('pre').textContent.replaceAll('\n','  \n')
+  const link=document.createElement('a')
+  link.download='Cierre-'+periodName(end)+'.'+format
+  link.href=URL.createObjectURL(new Blob([text],{type:format==='csv'?'text/csv':'text/markdown'}))
+  link.click()
+  setTimeout(()=>URL.revokeObjectURL(link.href),1000)
+}

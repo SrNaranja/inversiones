@@ -1,4 +1,12 @@
-# Inversiones · Demostración 0.5 en Cloud
+# Inversiones · Demostración 0.6 en Cloud
+
+## Panel compacto y organización por tareas · 0.6
+
+- Una cartera y siete pestañas. El Resumen presenta patrimonio y rendimiento, dos gráficos, riesgo, cobertura y aportaciones. Los indicadores llevan a su vista de detalle. El umbral inicial del aviso sobre reparto es de cinco puntos porcentuales por clase.
+- Rentabilidad agrupa evolución, comparación con segunda inversión opcional, riesgo y calendario mensual en euros o porcentaje. El resultado anual encadena los rendimientos o suma los beneficios en euros, hasta el mes seleccionado.
+- Los costes están en Inversiones. Patrimonio conserva distribución y cuentas. Planificación incluye los objetivos y el seguimiento. Informes permite exportar Markdown y descargar valoraciones en CSV.
+- Pruebas superadas en Cloud con las siete comprobaciones de README.md. Se verificó que el resumen de ejemplo cabe sin desplazamiento vertical en Chromium a 1280 × 720, 1366 × 768, 1440 × 900 y 1920 × 1080. No se ha probado en Safari ni en equipos físicos.
+- El propietario ha autorizado subir el código a la rama principal del repositorio público. Se excluyen bases, copias, configuraciones privadas y cambios introducidos durante la demostración. La distribución instalable para Home Assistant OS sigue pendiente.
 
 ## Resumen, indicadores y persistencia · 0.5
 

@@ -12,11 +12,6 @@ function accountChange(a,t){
   const previous=accountsAt(t-1).find(item=>item.id===a.id)
   return previous?signed((a.cents-previous.cents)/100):'—'
 }
-function wealthTabs(){
-  return `<div class="wealth-tabs" role="group" aria-label="Secciones financieras">
-    ${[financialParent,6,7,8,9].map(i=>`<button onclick="go(${i})" aria-pressed="${page===i}">${i===financialParent?'General':titles[i]}</button>`).join('')}
-  </div>`
-}
 const classes = [
   {label:'Renta fija',color:'#5276ab',shock:5},
   {label:'Renta variable',color:'#992950',shock:25},
@@ -38,12 +33,7 @@ function classNameTag(item){
 function allocationPage(){
   const parts=allocationAt(end)
   if(!parts) return '<section>Falta clasificar alguna posición.</section>'
-  let stop=0
-  const gradient=parts.map(p=>{
-    const from=stop
-    stop+=p.weight
-    return `${p.color} ${from}% ${stop}%`
-  }).join(',')
+  const gradient=allocationGradient(parts)
   const months=Array.from({length:12},(_,i)=>end-11+i)
   const rows=snapshots[end].map(p=>[p.name, classNameTag(parts[p.assetClass==='fija'?0:1]),money(p.value),pct(p.value/wealth(end)*100)])
   for(const a of accountsAt(end)) rows.push([escapeName(a.name),classNameTag(parts[2]),money(a.cents/100),pct(a.cents/wealth(end))])
@@ -205,4 +195,13 @@ function editAccount(id){
   }
   dialog.showModal()
   if(current) amount.select()
+}
+
+function allocationGradient(parts){
+  let stop=0
+  return parts.map(p=>{
+    const from=stop
+    stop+=p.weight
+    return `${p.color} ${from}% ${stop}%`
+  }).join(',')
 }

@@ -1,7 +1,7 @@
-const comparisonState = {asset:0, benchmark:0, months:24, base:0}
-const strokes = ['#992950','#167776','#bc6c23']
-const dashes = ['','8 4','2 5']
-const visibleLines = [true,true,true]
+const comparisonState = {asset:0, other:-1, benchmark:0, months:24, base:0}
+const strokes = ['#992950','#167776','#bc6c23','#5c57b9']
+const dashes = ['','8 4','2 5','10 4 2 4']
+const visibleLines = [true,true,true,true]
 const pctSigned = n => n===null?'—':(n>=0.005?'+':'')+pct(n)
 const pointsLabel = n => (n>=0.005?'+':'')+n.toFixed(2).replace('.',',')+' pp'
 const periodName = t => date(t).slice(0,3)+' '+date(t).slice(-4)
@@ -11,11 +11,13 @@ const swatch = i => `<svg width="23" height="10" aria-hidden="true"><path d="M2 
 function compareAsset(i){
   $('dialog').close()
   comparisonState.asset=i
+  comparisonState.other=-1
   visibleLines.fill(true)
   go(5)
 }
 function updateComparison(key,value){
   comparisonState[key]=Number(value)
+  if(comparisonState.asset===comparisonState.other) comparisonState.other=-1
   if(key!=='base') visibleLines.fill(true)
   render()
   document.querySelector(`[data-control="${key}"]:is(select,[aria-pressed=true])`)?.focus({preventScroll:true})
@@ -33,6 +35,14 @@ function compareSeries(){
     rates[2].push(Number.isFinite(bp)?bp/10000:null)
   }
   const names=[assets[asset].name,'Mi cartera',benchmarks[benchmark][0]]
+  if(comparisonState.other>=0){
+    const j=comparisonState.other
+    names.push(assets[j].name)
+    rates.push(Array.from({length:end-start},(_,i)=>{
+      const t=start+1+i, p=snapshots[t][j]
+      return rendimientoMensual(snapshots[t-1][j].value,p.value,p.flow,flowDay,new Date(2024,t,0).getDate())
+    }))
+  }
   const factors=rates.map(acumular)
   if(factors.some(line=>line===null)) return null
   return names.map((name,i)=>{
@@ -67,6 +77,10 @@ function comparison(){
   const series=compareSeries()
   const controls=`<section class="compare-controls">
     ${compareSelect('asset','Inversión',assets.map(p=>p.name))}
+    <label>Otra inversión (opcional)<select data-control="other" onchange="updateComparison('other',this.value)">
+      <option value="-1">Ninguna</option>
+      ${assets.map((p,i)=>i===comparisonState.asset?'':`<option value="${i}" ${comparisonState.other===i?'selected':''}>${p.name}</option>`).join('')}
+    </select></label>
     ${compareSelect('benchmark','Índice de referencia · simulado',benchmarks.map(b=>b[0]))}
     <div>Periodo${switcher('months',[[1,'1M'],[3,'3M'],[6,'6M'],[12,'1A'],[24,'Desde inicio']])}</div>
     </section>`
@@ -100,7 +114,7 @@ function comparison(){
   </details>`
 }
 function toggleLine(i){
-  if(visibleLines[i] && visibleLines.filter(Boolean).length===1) return
+  if(visibleLines[i] && document.querySelectorAll('.series-key button[aria-pressed=true]').length===1) return
   visibleLines[i]=!visibleLines[i]
   document.querySelectorAll('.series-key button')[i].setAttribute('aria-pressed',String(visibleLines[i]))
   drawReturns()
