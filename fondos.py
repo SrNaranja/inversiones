@@ -267,7 +267,7 @@ def _evaluate(moves,prices):
     return periods,errors,warnings
 
 
-def panel_history(periods, movements):
+def panel_history(periods, movements, prices):
     """Deriva el detalle por ISIN de los cierres guardados sin reescribirlos.
 
     Una transferencia es flujo del fondo, pero no de la cartera. El resultado
@@ -275,7 +275,9 @@ def panel_history(periods, movements):
     """
     with localcontext() as ctx:
         ctx.prec = 60
-        return _panel_history(periods, movements)
+        panel = _panel_history(periods, movements)
+        _time_weighted(panel, periods, movements, prices)
+        return panel
 
 
 def _panel_history(periods, movements):
@@ -335,3 +337,74 @@ def _panel_history(periods, movements):
         result.append(dict(month=month,capital=euros(capital),purchases=euros(purchases),
                            charges=euros(charges),incompleteCosts=incomplete,funds=funds))
     return result
+
+
+def _time_weighted(panel, periods, movements, prices):
+    """TWR local. Flujos al final del día, con VL independientes de las ejecuciones."""
+    quotes = {(r['fecha_vl'],r['isin']):D(r['precio']) for r in prices}
+    calendar_rows = defaultdict(lambda: defaultdict(list))
+    for row in movements:
+        day = row['fecha_operacion']
+        calendar_rows[day[:7]][day].append(row)
+    units = defaultdict(D)
+    transit = base = D(0)
+    factor = D(1)
+    problem = None
+    for item, period in zip(panel,periods):
+        if period['issues'] and not problem:
+            problem = 'Traspaso pendiente de conciliación'
+        for day, rows in sorted(calendar_rows[period['month']].items()):
+            incoming = outgoing = D(0)
+            for row in rows:
+                typ, ref = row['tipo'], row['traspaso_id']
+                amount = D(row['neto'])
+                if SIGNS[typ]:
+                    units[row['isin']] += SIGNS[typ]*D(row['participaciones'])
+                if ref and not ref.startswith('EXT-'):
+                    transit -= SIGNS[typ]*amount
+                elif typ in ('COMPRA','TRASPASO_ENTRADA','COMISION'):
+                    incoming += amount
+                else:
+                    outgoing += amount
+            if problem or not (incoming or outgoing):
+                continue
+            after = transit
+            for isin,qty in units.items():
+                if not qty:
+                    continue
+                price = quotes.get((day,isin))
+                if price is None:
+                    problem = f'Falta VL de {isin} el {day}'
+                    break
+                after += qty*price
+            if problem:
+                break
+            # En la primera inversión o tras liquidar, el desembolso es la base.
+            before = after + outgoing - incoming if base else after + outgoing
+            denominator = base or incoming
+            if denominator<=0 or before<0:
+                problem = 'No hay una base válida para el flujo del '+day
+                break
+            factor *= before/denominator
+            base = after
+
+        # El cierre es un punto de consulta. No rompe el encadenamiento de
+        # otros meses si falta un precio fuera de los días con flujos.
+        reason = problem
+        dates = {x['date'] for x in period['positions']}
+        if not reason and period['closing'] is None:
+            reason = 'Cierre pendiente de valoración'
+        if not reason and len(dates)>1:
+            reason = 'Los VL de cierre tienen fechas distintas'
+        if not reason and dates and next(iter(dates))<max(calendar_rows[period['month']],default=''):
+            reason = 'Falta valoración tras la última operación'
+        if not reason:
+            final = D(period['transit'])+sum(D(x['units'])*D(x['price']) for x in period['positions'])
+            if not base and final:
+                reason = 'Falta valoración inicial'
+            else:
+                growth = factor*final/base if base else factor
+                item['twr'] = str((growth-1)*100)
+        if reason:
+            item['twr'] = None
+        item['twrNote'] = reason or 'Desde el inicio · Ámbito local'

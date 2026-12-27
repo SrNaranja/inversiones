@@ -260,12 +260,14 @@ function bookPerformance(){
   return cards([['Resultado mensual',change(p.profit),rateText(p.rate)+' · Simple'],
     ['Resultado del año',change(gain),'Desde '+monthLabel(year[0].month)],
     ['Beneficio acumulado',change(p.cumulative),'Capital neto · '+amount(p.capital)],
-    ['TIR personal',signedRate(tir.rate),tir.reason]])+
+    ['TIR personal',signedRate(tir.rate),tir.reason],
+    ['TWR acumulada',rateText(p.twr),escapeName(p.twrNote)]])+
     `<div class="two-col">${evolution()}${bookBars(list.slice(-12))}</div>`+
     cards([['Apertura',amount(p.opening),date(end)],['Entradas',amount(p.inflow),'Sin traspasos internos'],
       ['Salidas',amount(p.outflow),'Incluye dividendos'],['Cierre',amount(p.closing),coverageLabel(p)]])+
     `<details class="method"><summary>Cómo se calculan los resultados</summary>
     <p>Resultado mensual = cierre − apertura − entradas + salidas. Se divide entre apertura más entradas para el porcentaje simple. Los totales de varios meses enlazan estos porcentajes y son aproximados.</p>
+    <p>La TWR mide el rendimiento de las inversiones al margen de las aportaciones y retiradas. Enlaza los periodos entre flujos netos al final del día. Exige valores liquidativos de todas las posiciones abiertas en esas fechas y un cierre común. Los traspasos internos mantienen el efectivo en tránsito.</p>
     <p>La TIR usa fechas de ejecución y base 365. Cuenta compras y comisiones como desembolsos, ventas y dividendos netos como cobros y el valor final una sola vez. Excluye traspasos internos. Requiere 365 días de flujos y una solución única. Los huecos en precios dejan el resultado mensual sin calcular.</p></details>`+bookAlerts()
 }
 function bookBars(list){
@@ -380,6 +382,7 @@ function bookReport(){
     'Apertura · '+amount(p.opening),'Entradas · '+amount(p.inflow),'Salidas · '+amount(p.outflow),
     'En tránsito · '+amount(p.transit),'Valor de inversiones · '+amount(p.closing),
     'Beneficio mensual · '+change(p.profit)+' · '+rateText(p.rate),'Beneficio acumulado · '+change(p.cumulative),
+    'TWR acumulada · '+rateText(p.twr)+' · '+p.twrNote,
     'Compras / objetivo · '+amount(p.purchases)+' / '+amount(plan.mensual),
     'Saldo en cuentas · '+amount(liquid(end)),'Patrimonio total · '+amount(netWorth(end)),
     ...p.issues.map(()=> 'Traspaso pendiente de conciliación'),

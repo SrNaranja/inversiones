@@ -28,6 +28,35 @@ class Fondos(unittest.TestCase):
         self.assertTrue(result['canSave'],result)
         return servidor.funds(self.db,dict(request,confirm=result['token'],reviewed=True))
 
+    def test_twr(self):
+        # 10 participaciones a 100, aportación de 1100 tras subir un 10 %,
+        # y un segundo tramo del 10 %. La TWR acumulada debe ser el 21 %.
+        purchase='2024-02-15;2024-02-16;Demo;D05;COMPRA;XX0000000010;Fondo Azul;10;110;EUR;1100;0;0;0;0;1100;'
+        moves='\n'.join(self.mov[:2]+[purchase])
+        prices='\n'.join([self.vl[0],'2024-01-02;XX0000000010;100;EUR;VL;Demo',
+                         '2024-01-31;XX0000000010;110;EUR;VL;Demo',
+                         '2024-02-29;XX0000000010;121;EUR;VL;Demo'])
+        panel=self.save({'mov':moves,'vl':prices})['panel']
+        self.assertAlmostEqual(float(panel[0]['twr']),10)
+        self.assertIsNone(panel[1]['twr'])
+        self.assertIn('2024-02-15',panel[1]['twrNote'])
+        quote=self.vl[0]+'\n2024-02-15;XX0000000010;110;EUR;VL;Demo'
+        valued=self.save({'vl':quote})
+        self.assertAlmostEqual(float(valued['panel'][1]['twr']),21)
+        self.assertEqual(valued['counts']['mov'],2)
+        sale='2024-03-01;2024-03-02;Demo;D06;VENTA;XX0000000010;Fondo Azul;20;121;EUR;2420;0;0;0;0;2420;'
+        sold=self.save({'mov':self.mov[0]+'\n'+sale})
+        self.assertAlmostEqual(float(sold['panel'][-1]['twr']),21)
+
+    def test_twr_traspaso(self):
+        prices=self.files['vl'].strip()+'\n'+'\n'.join([
+            '2024-01-02;XX0000000010;100;EUR;VL;Demo',
+            '2024-02-14;XX0000000028;55;EUR;VL;Demo'])
+        result=self.save({'mov':self.files['mov'],'vl':prices})
+        self.assertIn('XX0000000010',result['panel'][-1]['twrNote'])
+        result=self.save({'vl':self.vl[0]+'\n2024-02-14;XX0000000010;110;EUR;VL;Demo'})
+        self.assertAlmostEqual(float(result['panel'][-1]['twr']),100*(1.1*1238/1210-1))
+
     def test_historial(self):
         req,plan=self.preview()
         self.assertEqual(servidor.funds(self.db)['revision'],0)

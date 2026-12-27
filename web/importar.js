@@ -315,7 +315,7 @@ async function startImports(){
     })
     find('#review').innerHTML=`<section>
       <div class="row"><h2>${d.undo?'Revertir lote '+d.undo:'Vista previa del lote'}</h2><small>Sin guardar</small></div>
-      ${pending.action==='example'?'<p class="dot-info">Enero de 2023 a diciembre de 2025 · 108 compras, 108 precios y saldos mensuales de dos cuentas ficticias. Puedes revertir la prueba desde esta misma pestaña.</p>':''}
+      ${pending.action==='example'?'<p class="dot-info">Enero de 2023 a diciembre de 2025 · 108 compras, 216 precios y saldos mensuales de dos cuentas ficticias. Puedes revertir la prueba desde esta misma pestaña.</p>':''}
       ${d.undo?'<p>Se recuperará el estado anterior del histórico. Se conserva el registro de los lotes.</p>':
         `<div class="csv-kpis">${card('Nuevas',n('new'))}${card('Duplicadas',n('duplicate'))}${card('Correcciones',n('correction'))}${card('Dudosas',uncertain)}${card('Errores',n('error'))}</div>`}
       ${d.errors.map(note).join('')}${d.warnings.map(note).join('')}

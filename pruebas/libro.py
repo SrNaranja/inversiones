@@ -110,6 +110,8 @@ def long_example(p,url):
                 assert p.locator('.return-plot svg').count()
             if i==2:
                 assert p.locator('tbody tr').count()==108
+            if i==10:
+                assert 'TWR acumulada' in text and '19,37' in text
             if i==11:
                 assert p.locator('tbody tr').count()==3
     p.evaluate('go(1)')

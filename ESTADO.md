@@ -1,10 +1,16 @@
 # Inversiones · 0.10 en desarrollo
 
+## TWR de cartera · 0.10
+
+- Rentabilidad e Informes muestran la TWR acumulada de las inversiones. Se enlazan los tramos entre flujos externos al final del día. Se exige un VL independiente por cada fondo abierto en las fechas de flujo y un cierre común. Se muestra la primera carencia cuando falta información. La comparativa y el calendario conservan la rentabilidad simple enlazada.
+- Ensayo temporal de 36 meses con 108 compras y 216 precios ficticios. TWR acumulada del 19,37 %. Comprobados aportaciones, venta total, transferencias, precios ausentes, restauración y navegador en Cloud. Sin cambios en la instalación ni en el esquema.
+- Evaluación preliminar de precios. La CNMV publica datos mensuales de fondos. El plan gratuito de EODHD requiere clave y limita el histórico a un año. Cobertura por clase pendiente de validar. Sin integración externa.
+
 ## TIR con cobros · 0.10
 
 - Ya implementada y probada la TIR con ventas parciales y totales, dividendos netos, comisiones y agrupación por día. Se excluyen traspasos internos, operaciones futuras e historiales externos incompletos. Se añaden los activos restantes al final. No se anualiza antes de 365 días entre flujos netos.
 - El panel indica cuándo falta valoración, no hay solución o hay varias. Límite conservador de 24 cambios de signo. Pruebas libro.py e indicadores.py en Chromium y portabilidad.py correctas. Sin cambios de instalación.
-- Pendientes precios externos, TWR y validación de fuentes antes de integrar un proveedor. No se han probado equipos físicos.
+- Pendientes precios externos y validación de fuentes antes de integrar un proveedor. No se han probado equipos físicos.
 
 ## Panel conectado · 0.9
 

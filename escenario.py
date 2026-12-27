@@ -22,6 +22,7 @@ def three_years():
             amount = units*price
             moves.append(f'{month}-05;{month}-06;Demo;L{i:02}-{j};COMPRA;{isin};{name};'
                          f'{units};{price};EUR;{amount};0;0;0;0;{amount};')
+            quotes.append(f'{month}-05;{isin};{price};EUR;VL;Demo')
             quotes.append(f'{month}-{day};{isin};{close};EUR;VL;Demo')
     return {'mov':'\n'.join(moves),'vl':'\n'.join(quotes)}
 

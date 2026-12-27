@@ -40,7 +40,8 @@ def read(conn, revision):
     for month, batch, data in conn.execute('SELECT month,batch,body FROM fund_closings ORDER BY batch DESC'):
         versions.setdefault(month, []).append({'batch': batch, 'period': json.loads(data)})
     return dict(revision=revision, examples=examples(), active=active_batch(conn,revision), history=history, versions=versions,
-                sample=book.get('sample'), panel=panel_history(book['periods'],[x['row'] for x in book['mov']]),
+                sample=book.get('sample'), panel=panel_history(book['periods'],[x['row'] for x in book['mov']],
+                    [x['row'] for x in book['vl']]),
                 records={k:book[k] for k in HEADERS}, **summary(book))
 
 
