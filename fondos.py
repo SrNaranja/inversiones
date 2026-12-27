@@ -265,3 +265,73 @@ def _evaluate(moves,prices):
             rate=rate,cumulative=euros(None if final is None else final-net_capital)))
         previous=final
     return periods,errors,warnings
+
+
+def panel_history(periods, movements):
+    """Deriva el detalle por ISIN de los cierres guardados sin reescribirlos.
+
+    Una transferencia es flujo del fondo, pero no de la cartera. El resultado
+    por fondo incluye las ventas y distribuciones pasadas del ámbito local.
+    """
+    with localcontext() as ctx:
+        ctx.prec = 60
+        return _panel_history(periods, movements)
+
+
+def _panel_history(periods, movements):
+    months = defaultdict(list)
+    for row in movements:
+        months[row['fecha_operacion'][:7]].append(row)
+    result = []
+    names, previous = {}, {}
+    net = defaultdict(D)
+    capital = D(0)
+    for p in periods:
+        month = p['month']
+        inflows, outflows = defaultdict(D), defaultdict(D)
+        purchases = charges = D(0)
+        incomplete = False
+        for row in months[month]:
+            isin = row['isin']
+            names[isin] = row['fondo']
+            typ, amount = row['tipo'], D(row['neto'])
+            positive = typ in ('COMPRA','TRASPASO_ENTRADA','COMISION')
+            (inflows if positive else outflows)[isin] += amount
+            net[isin] += amount if positive else -amount
+            if not row['traspaso_id'] or row['traspaso_id'].startswith('EXT-'):
+                capital += amount if positive else -amount
+            if typ == 'COMPRA':
+                purchases += amount
+            if typ == 'COMISION':
+                charges += amount
+            else:
+                for key in ('comisiones','gastos','impuestos','retenciones'):
+                    if row[key]:
+                        charges += D(row[key])
+                    else:
+                        incomplete = True
+        holdings = defaultdict(list)
+        for pos in p['positions']:
+            holdings[pos['isin']].append(pos)
+        funds = []
+        for isin in names:
+            parts = holdings[isin]
+            qty = sum((D(x['units']) for x in parts),D(0))
+            priced = all(x['price'] is not None for x in parts)
+            quote = parts[0] if parts and priced else {}
+            value = qty*D(quote['price']) if quote else None if parts else D(0)
+            opening = previous.get(isin,D(0))
+            profit = rate = None
+            if value is not None and opening is not None:
+                profit = value-opening-inflows[isin]+outflows[isin]
+                base = opening+inflows[isin]
+                if base>0:
+                    rate = euros(100*profit/base)
+            funds.append(dict(isin=isin,name=names[isin],units=format(qty,'f'),closed=not parts,
+                              date=quote.get('date'),price=quote.get('price'),source=quote.get('source'),
+                              value=euros(value),net=euros(net[isin]),profit=euros(profit),rate=rate,
+                              gain=euros(None if value is None else value-net[isin])))
+            previous[isin] = value
+        result.append(dict(month=month,capital=euros(capital),purchases=euros(purchases),
+                           charges=euros(charges),incompleteCosts=incomplete,funds=funds))
+    return result

@@ -4,7 +4,7 @@ const pct = n => n.toFixed(2).replace('.',',')+' %'
 const signed = n => (n>0?'+':'')+money(n)
 const tone = n => n<0?'negative':'positive'
 const months = 'Enero Febrero Marzo Abril Mayo Junio Julio Agosto Septiembre Octubre Noviembre Diciembre'.split(' ')
-const date = i => months[(i+11)%12]+' '+(2023+Math.ceil(i/12))
+const date = i => ledger?monthLabel(ledger.periods[i].month):months[(i+11)%12]+' '+(2023+Math.ceil(i/12))
 const dot = i => `<span class="dot" style="background:${palette[i]}"></span>`
 const titles = ['Resumen','Inversiones','Movimientos','Informes','Patrimonio','Comparativa','Distribución','Riesgo','Cuentas','Planificación','Rentabilidad','Calendario','Importar CSV']
 const routes = ['resumen','inversiones','movimientos','informes','patrimonio','comparar','reparto','riesgo','cuentas','objetivos','rentabilidad','calendario','importar']
@@ -162,7 +162,7 @@ async function copyReport(b){
 }
 function evolution(){
   const total=page===4||page===0
-  const labels=total?['Total financiero','Inversiones']:['Valor de cartera','Capital aportado']
+  const labels=total?['Total financiero','Inversiones']:['Valor de cartera',ledger?'Capital neto':'Capital aportado']
   return `<section><div class="row"><h2>${total?'Evolución patrimonial':'Capital y valoración'}</h2>
     <div class="ranges">${[3,6,12,24].map(r=>`<button aria-pressed="${r===range}" class="${r===range?'on':''}" onclick="range=${r};render()">${({3:'3M',6:'6M',12:'1A',24:'Todo'})[r]}</button>`).join('')}</div></div>
     <div class="plot" tabindex="0" aria-label="Evolución mensual. Usa las flechas para consultar valores"></div>
@@ -181,6 +181,7 @@ function monthly(){
  }).join('')}</div><div class="readout" aria-live="polite"></div></section>`
 }
 function chart(){
+if(ledger) return bookChart()
 const total=page===4||page===0
 const primary=t=>total?wealth(t):values[t]
 const secondary=t=>total?values[t]:cap(t)
@@ -200,12 +201,12 @@ function render(){
   $('nav').innerHTML=sections.map(i=>`<button ${active===i?'aria-current="page" class="on"':''} onclick="go(${i})">${titles[i]}</button>`).join('')
   $('h1').textContent=page===0?'Mi cartera':titles[active]
   document.title='Inversiones · '+titles[page]
-  const coverage=page===5?'Índices simulados en EUR':accountCoverage(end)
-  $('#statusLine').textContent='Cierre del '+new Date(2024,end,0).toLocaleDateString('es-ES')+' · '+coverage
-  if(page===12) $('#statusLine').textContent='Fondos · Entorno de prueba'
-  const views=[homePage,investmentPage,movements,report,patrimony,comparison,allocationPage,riskDetails,accountPage,planningPage,performancePage,calendarPage,importPage]
+  const coverage=ledger?bookStatus():page===5?'Índices simulados en EUR':accountCoverage(end)
+  $('#statusLine').textContent=ledger?coverage:'Cierre del '+new Date(2024,end,0).toLocaleDateString('es-ES')+' · '+coverage
+  if(page===12) $('#statusLine').textContent=tour?'Ejemplo temporal':'Fondos · Entorno de prueba'
+  const views=ledger?bookViews:[homePage,investmentPage,movements,report,patrimony,comparison,allocationPage,riskDetails,accountPage,planningPage,performancePage,calendarPage,importPage]
   const tabs=subpages[active]?.map(i=>{
-    const label=i===2?'Del mes':i===4?'General':i===10?'Evolución':titles[i]
+    const label=i===2?(ledger?'Histórico':'Del mes'):i===4?'General':i===10?'Evolución':titles[i]
     return `<button onclick="go(${i})" aria-pressed="${page===i}">${label}</button>`
   }).join('')
   document.body.dataset.view=routes[page]
@@ -213,10 +214,14 @@ function render(){
   if(page===12) startImports()
   if($('.plot')) chart()
   if(page===5) drawReturns()
-  if(page===10) inspectBar(end)
+  if(page===10) ledger?bookInspect($('.bars button:last-child')):inspectBar(end)
 }
 for(let i=24;i>=12;i--) $('select').add(new Option(date(i),i))
-$('select').onchange=e=>{end=+e.target.value;render()}
+$('.date select').onchange=e=>{
+  if(ledger) selectPeriod(ledger.periods[+e.target.value].month)
+  else end=+e.target.value
+  render()
+}
 window.onresize=()=>{if($('.plot')) chart()
   if(page===5) drawReturns()}
 loadDemo()

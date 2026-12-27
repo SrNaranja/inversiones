@@ -4,7 +4,8 @@ import hashlib
 import json
 from pathlib import Path
 
-from fondos import parse, key_for, equivalent, evaluate, HEADERS
+from escenario import three_years, sample_balances
+from fondos import panel_history, parse, key_for, equivalent, evaluate, HEADERS
 
 EXAMPLES = Path(__file__).resolve().parent / 'ejemplos'
 
@@ -39,6 +40,7 @@ def read(conn, revision):
     for month, batch, data in conn.execute('SELECT month,batch,body FROM fund_closings ORDER BY batch DESC'):
         versions.setdefault(month, []).append({'batch': batch, 'period': json.loads(data)})
     return dict(revision=revision, examples=examples(), active=active_batch(conn,revision), history=history, versions=versions,
+                sample=book.get('sample'), panel=panel_history(book['periods'],[x['row'] for x in book['mov']]),
                 records={k:book[k] for k in HEADERS}, **summary(book))
 
 
@@ -122,6 +124,9 @@ def process(conn, data=None):
         parent = conn.execute('SELECT parent FROM fund_batches WHERE id=?',(undone,)).fetchone()[0]
         book = load(conn,parent)
         changes = []
+    elif data.get('action')=='example' and not any(book[k] for k in HEADERS):
+        changes = apply_rows(book,{'files':three_years()},batch)
+        book['sample'] = dict(batch=batch,balances=sample_balances())
     elif data.get('action')=='import':
         changes = apply_rows(book,data,batch)
     else:

@@ -2,6 +2,7 @@ const accountTypes = ['Corriente','Ahorro']
 const escapeName = s => s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 const axisMoney = n => new Intl.NumberFormat('es-ES',{notation:'compact',maximumFractionDigits:1}).format(n)+' €'
 function accountsAt(t){
+  if(ledger) return store[liquidKey(t)]?.data??sampleAccounts(t)??[]
   return store['accounts/'+t]?.data??demoAccounts(t)
 }
 function accountCoverage(t){
@@ -65,6 +66,7 @@ function showAllocation(t){
 }
 const riskLevels=['Bajo','Moderado','Medio','Elevado','Alto']
 function riskAt(t,includeCash){
+  if(ledger) return bookRisk(t,includeCash)
   const parts=allocationAt(t)
   if(!parts) return null
   const base=includeCash?wealth(t):values[t]
@@ -106,10 +108,14 @@ function accountPage(){
     ['Cuentas corrientes',money(subtotals[0]),'Saldo disponible'],
     ['Cuentas de ahorro',money(subtotals[1]),'Saldo disponible']
   ],'wealth')
-  return summary+`<section class="account-editor">
+  return summary+accountEditor(records)
+}
+function accountEditor(records){
+  return `<section class="account-editor">
     <div class="row"><h2>Saldos de ${date(end).toLowerCase()}</h2>
       <button class="primary" onclick="editAccount()">+ Añadir cuenta</button></div>
     <p>Usa solo datos ficticios. Cada saldo corresponde al mes seleccionado. ${storeLabel}</p>
+    ${ledger&&!hasCash(end)?'<button id="zero-cash" onclick="zeroCash()">Confirmar saldo total de 0 €</button>':''}
     <div id="account-status" role="status"></div>
     ${records.map(a=>`<div class="account-item">
       <div><b>${escapeName(a.name)}</b><small>${a.type}</small></div>
@@ -133,7 +139,7 @@ async function saveAccounts(records,message){
   const buttons=dialog.querySelectorAll('button')
   buttons.forEach(b=>b.disabled=true)
   dialog.oncancel=e=>e.preventDefault()
-  const ok=await persistDemo('accounts/'+end,records)
+  const ok=await persistDemo(ledger?liquidKey(end):'accounts/'+end,records)
   buttons.forEach(b=>b.disabled=false)
   dialog.oncancel=null
   if(!ok) return

@@ -23,6 +23,7 @@ function updateComparison(key,value){
   document.querySelector(`[data-control="${key}"]:is(select,[aria-pressed=true])`)?.focus({preventScroll:true})
 }
 function compareSeries(){
+  if(ledger) return bookCompare()
   const {asset,benchmark,months}=comparisonState
   const start=Math.max(0,end-months)
   const rates=[[],[],[]]
@@ -74,21 +75,22 @@ function annualBars(series){
     </div></div>`).join('')}</div>`
 }
 function comparison(){
+  const choices=ledger?current().funds.map(f=>({name:escapeName(f.name)})):assets
   const series=compareSeries()
   const controls=`<section class="compare-controls">
-    ${compareSelect('asset','Inversión',assets.map(p=>p.name))}
+    ${compareSelect('asset','Inversión',choices.map(p=>p.name))}
     <label>Otra inversión (opcional)<select data-control="other" onchange="updateComparison('other',this.value)">
       <option value="-1">Ninguna</option>
-      ${assets.map((p,i)=>i===comparisonState.asset?'':`<option value="${i}" ${comparisonState.other===i?'selected':''}>${p.name}</option>`).join('')}
+      ${choices.map((p,i)=>i===comparisonState.asset?'':`<option value="${i}" ${comparisonState.other===i?'selected':''}>${p.name}</option>`).join('')}
     </select></label>
     ${compareSelect('benchmark','Índice de referencia · simulado',benchmarks.map(b=>b[0]))}
     <div>Periodo${switcher('months',[[1,'1M'],[3,'3M'],[6,'6M'],[12,'1A'],[24,'Desde inicio']])}</div>
     </section>`
-  if(!series) return controls+'<section>Sin periodo común</section>'
+  if(!series) return controls+(ledger?'<section>Sin periodo común. Se necesitan cierres consecutivos del fondo, la cartera y el índice simulado. Los índices cubren 2024 y 2025.</section>':'<section>Sin periodo común</section>')
   const period=periodName(series[0].start)+' – '+periodName(end)
   const legend=series.map(({name},i)=>`<button aria-pressed="${visibleLines[i]}" onclick="toggleLine(${i})">${swatch(i)}${name}</button>`).join('')
   const compareTable=table('Resultados del periodo',
-    ['Serie','Bruta acumulada','Anualizada','Frente al índice¹'],
+    ['Serie',ledger?'Simple enlazada':'Bruta acumulada','Anualizada','Frente al índice¹'],
     series.map(({name,gross,annual},i)=>[
       '<span class="name">'+swatch(i)+name+'</span>',pctSigned(gross),pctSigned(annual),
       i===2?'Referencia':`<b class="${tone(gross-series[2].gross)}">${pointsLabel(gross-series[2].gross)}</b>`]),
@@ -96,7 +98,7 @@ function comparison(){
   return `${controls}
   <div class="compare-charts">
     <section>
-      <div class="row"><h2>Rentabilidad bruta acumulada</h2>${switcher('base',[[0,'%'],[1,'Base 100']])}</div>
+      <div class="row"><h2>${ledger?'Rentabilidad acumulada':'Rentabilidad bruta acumulada'}</h2>${switcher('base',[[0,'%'],[1,'Base 100']])}</div>
       <div class="series-key" role="group" aria-label="Series visibles en el gráfico acumulado">${legend}</div>
       <div class="return-plot" tabindex="0" aria-label="Consultar rentabilidades por mes con las flechas izquierda y derecha"></div>
     </section>
@@ -105,13 +107,14 @@ function comparison(){
     </section>
   </div>
   <div class="comparison-table">${compareTable}</div>
+  ${ledger?'<small class="compare-note">¹ Tramo común de cierres consecutivos hasta el mes seleccionado. Fondos y cartera usan rentabilidades simples mensuales enlazadas, con flujos netos. El índice es ficticio y cubre 2024 y 2025. Diferencias en puntos porcentuales.</small>':`
   <small class="compare-note">¹ Diferencia de rentabilidad bruta acumulada en puntos porcentuales (pp). Las series son ficticias.</small>
   <details class="method"><summary>Cómo se calculan las rentabilidades</summary>
     <p>En esta simulación no hay gastos, comisiones ni impuestos. Los índices representan escenarios inventados en euros, sin cotizaciones reales.</p>
     <p><b>Bruta acumulada.</b> Estimamos la rentabilidad mensual de la posición y la cartera con el método Dietz modificado. Restamos la apertura y la aportación al cierre y dividimos por la apertura más la aportación ponderada por los días que estuvo invertida. Las aportaciones se realizan el día ${flowDay}. La cartera excluye el líquido en cuentas.</p>
     <p>Enlazamos los rendimientos mensuales multiplicando sus factores (1 + rentabilidad) desde el mismo cierre inicial. En base 100, un valor de 108 equivale a ganar un 8 %. La rentabilidad simple de la tabla de inversiones divide el beneficio entre el capital total aportado y puede diferir.</p>
     <p><b>Anualizada.</b> Para periodos de al menos un año usamos (1 + rentabilidad acumulada) elevado a (12 / meses) menos 1. Es una tasa compuesta del periodo, distinta de la TIR personal.</p>
-  </details>`
+  </details>`}`
 }
 function toggleLine(i){
   if(visibleLines[i] && document.querySelectorAll('.series-key button[aria-pressed=true]').length===1) return
@@ -126,7 +129,7 @@ function drawReturns(){
   const w=plot.clientWidth, h=plot.clientHeight, left=48, right=w-12, bottom=h-29
   const numbers=series.flatMap(({line},i)=>visibleLines[i]?line.map(f=>(f-1)*100):[])
   const min=Math.min(...numbers),max=Math.max(...numbers)
-  const step=[.1,.2,.5,1,2,2.5,5,10,20,25,50,100].find(s=>s>=(max-min)/5)||100
+  const step=[.1,.2,.5,1,2,2.5,5,10,20,25,50,100].find(s=>s>=(max-min)/5)||Math.max(100,(max-min)/5)
   const lo=Math.min(-step,Math.floor(min/step)*step),hi=Math.max(step,Math.ceil(max/step)*step)
   const x=j=>left+(right-left)*j/count
   const y=p=>bottom-(p-lo)*(bottom-12)/(hi-lo)

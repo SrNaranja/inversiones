@@ -1,13 +1,22 @@
 const connected=document.documentElement.dataset.store==='sqlite'
+const tour=connected&&new URLSearchParams(location.search).get('ejemplo')==='3'
 const sessionKey='inversiones.ajustes.demo.v2'
 let loadedDemo=false,store={},plan={...planDemo}
-const storeLabel=connected?'Cambios guardados en SQLite.':'Cambios temporales en esta pestaña.'
+const storeLabel=tour?'Prueba temporal. Los cambios se descartan al recargar.':connected?'Cambios guardados en SQLite.':'Cambios temporales en esta pestaña.'
 async function loadDemo(){
   try{
-    if(connected){
+    if(tour){
+      const res=await fetch('api/ejemplo',{cache:'no-store'})
+      if(!res.ok) throw new Error()
+      setBook(await res.json())
+      $('.demo').innerHTML='<a href="./#resumen">Salir de la prueba →</a>'
+    }else if(connected){
       const res=await fetch('api/demo',{cache:'no-store'})
       if(!res.ok) throw new Error()
       store=await res.json()
+      const funds=await fetch('api/fondos',{cache:'no-store'})
+      if(!funds.ok) throw new Error()
+      setBook(await funds.json())
     }else{
       store=JSON.parse(sessionStorage.getItem(sessionKey)||'{}')
     }
@@ -25,7 +34,7 @@ async function loadDemo(){
 async function persistDemo(key,data){
   const revision=store[key]?.revision||0
   try{
-    if(connected){
+    if(connected&&!tour){
       const res=await fetch('api/demo',{method:'POST',headers:{'Content-Type':'application/json','X-Demo':'1'},
         body:JSON.stringify({key,data,revision})})
       if(!res.ok) throw new Error(res.status)

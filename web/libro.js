@@ -1,0 +1,402 @@
+// Fuente única del panel después de importar. Meses contados desde el primer cierre.
+let ledger=null
+const current=()=>ledger.periods[end]
+const num=v=>v==null?null:Number(v)
+const amount=v=>v==null?'—':money(Number(v))
+const change=v=>v==null?'—':signed(Number(v))
+const rateText=v=>v==null?'—':pctSigned(Number(v))
+const localDay=d=>d?d.split('-').reverse().join('/'):'—'
+const monthLabel=s=>months[Number(s.slice(5))-1]+' '+s.slice(0,4)
+const liquidKey=t=>(ledger.sample?'sample-'+ledger.sample.batch:'liquid')+'/'+ledger.periods[t]?.month
+const sampleAccounts=t=>ledger.sample?.balances[ledger.periods[t]?.month]
+const hasCash=t=>!!(store[liquidKey(t)]||sampleAccounts(t))
+const liquid=t=>hasCash(t)?cash(t):null
+const netWorth=t=>{
+  const close=ledger.periods[t]?.closing
+  return close!=null&&hasCash(t)?(Math.round(+close*100)+Math.round(cash(t)*100))/100:null
+}
+const classDefaults={XX0000000010:'variable',XX0000000028:'fija',XX0000000119:'variable',XX0000000127:'fija',XX0000000135:'variable'}
+const fundClass=isin=>store['class/'+isin]?.data??classDefaults[isin]??'pendiente'
+const kindLabel={COMPRA:'Compra',VENTA:'Venta',TRASPASO_ENTRADA:'Entrada por traspaso',TRASPASO_SALIDA:'Salida por traspaso',COMISION:'Comisión',DIVIDENDO:'Dividendo'}
+function setBook(book,preferred){
+  const before=ledger?.periods[end]?.month
+  const picker=$('.date select')
+  if(!book.periods.length){
+    if(ledger){
+      ledger=null
+      picker.replaceChildren()
+      for(let i=24;i>=12;i--) picker.add(new Option(date(i),i))
+      end=24
+      Object.assign(comparisonState,{asset:0,other:-1})
+    }
+    document.body.dataset.book='demo'
+    return
+  }
+  if(ledger?.revision===book.revision&&!preferred) return
+  const ops=book.records.mov.map(x=>x.row).sort((a,b)=>a.fecha_operacion.localeCompare(b.fecha_operacion))
+  const periods=book.periods.map((p,i)=>({...p,...book.panel[i],batch:book.versions[p.month][0].batch,
+    moves:ops.filter(x=>x.fecha_operacion.startsWith(p.month))}))
+  ledger={periods,ops,revision:book.revision,sample:book.sample}
+  document.body.dataset.book='csv'
+  const idx=periods.findIndex(p=>p.month===(preferred||before))
+  end=idx<0?periods.length-1:idx
+  picker.replaceChildren()
+  for(let i=periods.length-1;i>=0;i--){
+    picker.add(new Option(date(i)+(periods[i].closing==null?' · Borrador':''),i))
+  }
+  picker.value=end
+  Object.assign(comparisonState,{asset:0,other:-1})
+  visibleLines.fill(true)
+}
+function selectPeriod(month){
+  if(!ledger) return
+  const i=ledger.periods.findIndex(p=>p.month===month)
+  if(i>=0){
+    end=i
+    $('.date select').value=end
+    if(comparisonState.asset>=current().funds.length) comparisonState.asset=0
+    if(comparisonState.other>=current().funds.length) comparisonState.other=-1
+  }
+}
+function coverageLabel(p){
+  const active=p.funds.filter(f=>!f.closed)
+  return active.filter(f=>f.value!=null).length+' de '+active.length+' fondos valorados'
+}
+function bookStatus(){
+  const p=current()
+  return (tour?'Ejemplo temporal · ':ledger.sample?'Prueba de 3 años · ':'CSV · ')+(p.closing==null?'Borrador':'Cierre')+' · '+coverageLabel(p)+(hasCash(end)?' · '+accountsAt(end).length+' cuentas':' · Saldo pendiente')
+}
+function bookAlerts(){
+  const p=current(), list=[]
+  if(p.missing.length) list.push([12,'Completar precios de cierre'])
+  if(p.issues.length) list.push([2,'Traspasos pendientes de conciliar'])
+  if(!hasCash(end)) list.push([8,'Indicar saldo de cuentas'])
+  if(p.funds.some(x=>!x.closed&&fundClass(x.isin)==='pendiente')) list.push([6,'Clasificar fondos'])
+  return list.length?`<aside class="alerts">${list.map(([i,text])=>`<button onclick="go(${i})">${text} →</button>`).join('')}</aside>`:''
+}
+function distributionFor(t){
+  const p=ledger.periods[t]
+  const parts=classes.map(c=>({...c,amount:0}))
+  const pending={label:'Sin clasificar',color:'#9c948e',amount:0}
+  const transit={label:'En tránsito',color:'#db9051',amount:+p.transit}
+  for(const f of p.funds){
+    const type=fundClass(f.isin)
+    const target=type==='fija'?parts[0]:type==='variable'?parts[1]:pending
+    if(f.value!=null) target.amount+=+f.value
+  }
+  parts[2].amount=liquid(t)
+  if(pending.amount) parts.push(pending)
+  if(transit.amount) parts.push(transit)
+  const total=parts.reduce((s,x)=>s+(x.amount||0),0)
+  for(const part of parts) part.weight=total&&part.amount!=null?100*part.amount/total:0
+  return {parts,total}
+}
+function bookMix(){
+  const {parts,total}=distributionFor(end)
+  const complete=netWorth(end)!=null
+  return `<section class="summary-mix"><div class="row"><h2>Distribución${complete?'':' parcial'}</h2><button class="link" onclick="go(6)">Ver detalle →</button></div>
+    <div class="summary-donut" style="background:${total?'conic-gradient('+allocationGradient(parts)+')':'#ebe9e8'}">
+      <button onclick="go(6)"><strong>${total?pct(parts[1].weight):'—'}</strong><small>Renta variable</small></button>
+    </div><div>${parts.map((p,i)=>`<button class="allocation row" onclick="go(${i===2?8:6})">${classNameTag(p)}<b>${p.amount==null||!total?'—':pct(p.weight)}</b></button>`).join('')}</div>
+    </section>`
+}
+function bookRisk(t,withCash){
+  const p=ledger.periods[t], {parts}=distributionFor(t)
+  const base=withCash?netWorth(t):num(p.closing)
+  if(!base||parts.length>3) return null
+  const loss=parts[0].amount*.05+parts[1].amount*.25
+  const percent=100*loss/base
+  return {loss,base,percent,score:1+[5,10,15,20].filter(x=>percent>x+1e-10).length}
+}
+function bookTir(){
+  const p=current()
+  const rows=ledger.ops.filter(r=>r.fecha_operacion.slice(0,7)<=p.month)
+  if(p.closing==null||rows.some(r=>r.traspaso_id.startsWith('EXT-')||['DIVIDENDO','VENTA'].includes(r.tipo))) return null
+  const flows=rows.filter(r=>['COMPRA','COMISION'].includes(r.tipo)).map(r=>[Date.parse(r.fecha_operacion),+r.neto])
+  const [y,m]=p.month.split('-').map(Number)
+  return tirPersonal(flows,Date.UTC(y,m,0),+p.closing)
+}
+function bookGrowth(list){
+  if(!list.length||list.some(p=>p.rate==null)) return null
+  const factors=acumular(list.map(p=>+p.rate/100))
+  return factors?factors.at(-1)-1:null
+}
+function wealthStrip(){
+  const p=current(), total=netWorth(end), previous=end>0?netWorth(end-1):null
+  return `<section class="quick wealth">
+    ${summaryButton('Patrimonio total',amount(total),total==null?'Datos pendientes':previous==null?'Inversiones y cuentas':signed(total-previous)+' este mes','go(4)')}
+    ${summaryButton(dot(0)+' Inversiones',amount(p.closing),coverageLabel(p),'go(1)')}
+    ${summaryButton(dot(2)+' Líquido en cuentas',amount(liquid(end)),hasCash(end)?'Ver saldos':'Introducir saldo →','go(8)')}
+  </section>`
+}
+function bookHome(){
+  const p=current(), risk=bookRisk(end,true)
+  const year=end<11?null:bookGrowth(ledger.periods.slice(end-11,end+1))
+  const cover=hasCash(end)&&plan.gastos?numberES(Math.max(0,cash(end)-plan.reserva)/plan.gastos)+' meses':'—'
+  return `<div class="dashboard">${wealthStrip()}
+    <section class="quick performance">
+    ${summaryButton('Beneficio acumulado',change(p.cumulative),'Desde el inicio','go(10)',tone(p.cumulative))}
+    ${summaryButton('Resultado mensual',change(p.profit),rateText(p.rate)+' · Simple','go(10)',tone(p.profit))}
+    ${summaryButton('Rentabilidad · 12 meses',signedRate(year),'Simple enlazada','go(10)',tone(year))}
+    ${summaryButton('TIR personal',signedRate(bookTir()),'Anualizada · Desde inicio','go(10)')}
+    </section><div class="quick-charts">${evolution()}${bookMix()}</div>
+    <section class="quick health">
+    ${summaryButton('Riesgo patrimonial',risk?risk.score+' / 5 · '+riskLevels[risk.score-1]:'—','Escala simulada','go(7)')}
+    ${summaryButton('Cobertura',cover,'Objetivo · '+plan.meses+' meses','go(9)')}
+    ${summaryButton('Compras del mes',amount(p.purchases),'Objetivo · '+money(plan.mensual),'go(9)')}
+    </section>${bookAlerts()}</div>`
+}
+function bookAccounts(){
+  const records=accountsAt(end)
+  const summary=metrics([['Ahorros líquidos',amount(liquid(end)),hasCash(end)?'Saldo declarado':'Pendiente de indicar'],
+    ...accountTypes.map(k=>[k,hasCash(end)?money(records.filter(x=>x.type===k).reduce((s,x)=>s+x.cents,0)/100):'—','Saldo al cierre'])],'wealth')
+  return summary+accountEditor(records)
+}
+async function zeroCash(){
+  if(!accountsAt(end).length&&await persistDemo(liquidKey(end),[])) render()
+}
+function bookWealth(){
+  const list=current().funds.filter(f=>!f.closed).map(f=>[escapeName(f.name),'Fondo',amount(f.value)])
+  if(+current().transit) list.push(['Traspasos internos','En tránsito',amount(current().transit)])
+  for(const a of accountsAt(end)) list.push([escapeName(a.name),a.type,money(a.cents/100)])
+  return `<div class="dashboard">${wealthStrip()}<div class="quick-charts">${evolution()}${bookMix()}</div>${bookAlerts()}</div>`+
+    table('Patrimonio financiero',['Posición o cuenta','Tipo','Valor'],list,'<button class="link" onclick="go(8)">Editar saldos →</button>')
+}
+async function classify(i,el){
+  const f=current().funds[i]
+  el.disabled=true
+  if(await persistDemo('class/'+f.isin,el.value)) render()
+  else{el.value=fundClass(f.isin);el.disabled=false}
+}
+function bookAllocation(){
+  const {parts,total}=distributionFor(end)
+  const rows=current().funds.map((f,i)=>[escapeName(f.name),f.isin,
+    `<select aria-label="Clase de ${escapeName(f.name)}" onchange="classify(${i},this)">${[['pendiente','Sin clasificar'],['fija','Renta fija'],['variable','Renta variable']].map(([key,title])=>
+       `<option value="${key}" ${fundClass(f.isin)===key?'selected':''}>${title}</option>`).join('')}</select>`,amount(f.value)])
+  return `<div class="quick-charts"><section><h2>${netWorth(end)==null?'Importes conocidos':'Reparto financiero'}</h2>
+    ${parts.map(p=>`<div class="row allocation">${classNameTag(p)}<b>${amount(p.amount)}</b></div>`).join('')}
+    <small>Los porcentajes se calculan sobre ${total?money(total):'los valores disponibles'}. La clasificación se guarda por ISIN para todos los meses.</small>
+    </section>${bookMix()}</div>`+table('Clasificar fondos',['Fondo','ISIN','Clase','Valor'],rows)+bookAlerts()
+}
+function bookRiskPage(){
+  const p=current(), top=p.funds.filter(x=>!x.closed).sort((a,b)=>b.value-a.value)
+  const pctTop=n=>+p.closing?pct(top.slice(0,n).reduce((s,f)=>s+Number(f.value),0)*100/p.closing):'—'
+  const rates=ledger.periods.slice(0,end+1).map(x=>x.rate==null?null:+x.rate/100)
+  const fall=analizarCaidas(acumular(rates))
+  return cards([['Caída máxima',signedRate(fall?.peor),'Serie mensual enlazada'],
+    ['Volatilidad anualizada',signedRate(volatilidad(rates.slice(-36))),'Desde 12 meses completos'],
+    ['Tres mayores',pctTop(3),'Sobre inversiones'],['Mayor posición',pctTop(1),+p.closing&&top.length?escapeName(top[0].name):'—']])+
+    `<div class="wealth-duo">${[true,false].map(flag=>bookRisk(end,flag)?scoreCard(flag):
+      `<section><h2>${flag?'Inversiones y cuentas':'Solo inversiones'}</h2><p>Sin puntuación. Comprueba valoración, saldo, traspasos y clasificación.</p></section>`).join('')}</div>
+      <p class="footnote">Simulación propia de una caída del 25 % en renta variable y del 5 % en renta fija. El efectivo se mantiene. Escala de 1 a 5 con umbrales de pérdida del 5 %, 10 %, 15 % y 20 %.</p>`+bookAlerts()
+}
+
+let fundOrder='value',fundDirection=-1,showClosed=false
+function sortFund(k){
+  fundDirection=k===fundOrder?-fundDirection:1
+  fundOrder=k
+  render()
+}
+function bookInvestments(){
+  const p=current()
+  const labels=[['name','Fondo'],['units','Unidades'],['price','VL (€)'],['date','Fecha VL'],['value','Valor'],['weight','Peso'],['profit','Mes'],['gain','Acumulado']]
+  const positions=p.funds.map((f,i)=>({...f,i,weight:+p.closing?f.value*100/p.closing:null})).filter(f=>!f.closed||showClosed)
+  positions.sort((a,b)=>{
+    const x=a[fundOrder],y=b[fundOrder]
+    if(x==null||y==null) return (x==null)-(y==null)
+    return fundDirection*(['name','date'].includes(fundOrder)?x.localeCompare(y):x-y)
+  })
+  const headers=labels.map(([k,label])=>`<button onclick="sortFund('${k}')">${label}${fundOrder===k?fundDirection===1?' ↑':' ↓':''}</button>`)
+  const rows=positions.map(f=>[`<button class="name" onclick="bookDetail(${f.i})">${escapeName(f.name)}${f.closed?' · Cerrado':''}</button><small>${f.isin}</small>`,
+    f.units.replace('.',','),f.price?.replace('.',',')??'—',localDay(f.date),amount(f.value),f.weight==null?'—':pct(f.weight),change(f.profit),change(f.gain)])
+  return cards([['Valor invertido',amount(p.closing),coverageLabel(p)],['Capital neto',amount(p.capital),'Entradas menos salidas'],
+    ['En tránsito',amount(p.transit),'Traspasos internos'],['Costes e impuestos',amount(p.charges),p.incompleteCosts?'Parcial · Faltan datos':'Declarados este mes']])+
+    table('Mis fondos',headers,rows,`<label><input type="checkbox" ${showClosed?'checked':''} onchange="showClosed=this.checked;render()"> Incluir cerrados</label>`)+
+    '<p class="footnote">Pulsa un fondo para ver su ficha. El beneficio por fondo incluye las entradas y salidas por traspaso. Los costes ya están reflejados en el neto.</p>'+bookAlerts()
+}
+function bookDetail(i){
+  const f=current().funds[i], dialog=$('dialog')
+  const rows=[['Participaciones',f.units.replace('.',',')],['Valor liquidativo',f.price?f.price.replace('.',',')+' €':'—'],
+    ['Fecha y fuente',localDay(f.date)+' · '+escapeName(f.source||'—')],['Capital neto',amount(f.net)],
+    ['Resultado mensual',change(f.profit)],['Rentabilidad simple del mes',rateText(f.rate)],['Beneficio acumulado',change(f.gain)]]
+  dialog.innerHTML=`<div class="row"><h2 id="detailTitle">${escapeName(f.name)}</h2><button aria-label="Cerrar" onclick="this.closest('dialog').close()">✕</button></div>
+    <small>${f.isin} · ${date(end)}</small><div class="big">${amount(f.value)}</div>
+    <dl class="detail-list">${rows.map(([k,v])=>`<div class="row"><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
+    <button class="primary compare-now" onclick="compareAsset(${i})">Comparar con la cartera →</button>`
+  dialog.showModal()
+}
+let allMovements=true
+function bookMovements(){
+  const p=current()
+  const ops=(allMovements?ledger.ops.filter(r=>r.fecha_operacion.slice(0,7)<=p.month):p.moves).slice().reverse()
+  return cards([['Entradas del mes',amount(p.inflow),'Ámbito local'],['Salidas del mes',amount(p.outflow),'Incluye distribuciones'],
+    ['Compras del mes',amount(p.purchases),'Sin traspasos'],['Operaciones',p.moves.length,date(end)]])+
+    table('Movimientos · '+ops.length,['Fondo','Operación','Fecha','Fecha valor','Participaciones','Neto','Referencia'],
+      ops.map(r=>[escapeName(r.fondo),kindLabel[r.tipo],localDay(r.fecha_operacion),localDay(r.fecha_valor),r.participaciones.replace('.',',')||'—',amount(r.neto),escapeName(r.referencia)]),
+      `<div class="ranges">${[true,false].map(flag=>`<button class="${allMovements===flag?'on':''}" onclick="allMovements=${flag};render()">${flag?'Hasta este mes':'Solo este mes'}</button>`).join('')}</div>`)+
+    p.issues.map(x=>`<p class="csv-note">${escapeName(x)}</p>`).join('')+
+    '<button class="primary" onclick="go(12)">Importar CSV</button>'
+}
+function bookPlan(){
+  const p=current(), available=hasCash(end)?Math.max(0,cash(end)-plan.reserva):null
+  const {parts}=distributionFor(end)
+  const total=netWorth(end)
+  const desvio=total&&parts.length===3?parts.map((x,i)=>{
+    const meta=[plan.fija,plan.variable,plan.liquido][i]
+    return {...x,meta,distancia:x.weight-meta,ajuste:x.amount-total*meta/100}
+  }):null
+  return cards([['Cobertura',available!=null&&plan.gastos?numberES(available/plan.gastos)+' meses':'—','Meta · '+plan.meses+' meses'],
+    ['Disponible',amount(available),'Tras descontar la reserva'],['Compras del mes',amount(p.purchases),'Objetivo · '+amount(plan.mensual)],
+    ['Cumplimiento',plan.mensual?pct(100*p.purchases/plan.mensual):'—','Excluye traspasos']])+
+    (desvio?deviationTable({desvio}):'<p>La desviación requiere un patrimonio positivo, valorado y clasificado, sin traspasos pendientes.</p>')+bookAlerts()+goalPage()
+}
+function bookPerformance(){
+  const p=current(), list=ledger.periods.slice(0,end+1)
+  const year=list.filter(x=>x.month.slice(0,4)===p.month.slice(0,4))
+  const gain=year.every(x=>x.profit!=null)?year.reduce((s,x)=>s+Number(x.profit),0):null
+  return cards([['Resultado mensual',change(p.profit),rateText(p.rate)+' · Simple'],
+    ['Resultado del año',change(gain),'Desde '+monthLabel(year[0].month)],
+    ['Beneficio acumulado',change(p.cumulative),'Capital neto · '+amount(p.capital)],
+    ['TIR personal',signedRate(bookTir()),'Anualizada desde el inicio']])+
+    `<div class="two-col">${evolution()}${bookBars(list.slice(-12))}</div>`+
+    cards([['Apertura',amount(p.opening),date(end)],['Entradas',amount(p.inflow),'Sin traspasos internos'],
+      ['Salidas',amount(p.outflow),'Incluye dividendos'],['Cierre',amount(p.closing),coverageLabel(p)]])+
+    `<details class="method"><summary>Cómo se calculan los resultados</summary>
+    <p>Resultado mensual = cierre − apertura − entradas + salidas. Se divide entre apertura más entradas para el porcentaje simple. Los totales de varios meses enlazan estos porcentajes y son aproximados.</p>
+    <p>La TIR usa fechas de ejecución y base 365. Se muestra solo con al menos un año, valoración positiva y desembolsos seguidos de una valoración final, sin ventas, dividendos ni traspasos externos. Los huecos en precios dejan el resultado mensual sin calcular.</p></details>`+bookAlerts()
+}
+function bookBars(list){
+  const max=Math.max(1,...list.map(p=>Math.abs(p.profit||0)))
+  return `<section><h2>Beneficio mensual</h2><div class="bars">${list.map((p,i)=>{
+    const h=Math.abs(+p.profit)/max*36
+    return `<button data-t="${end-list.length+1+i}" aria-label="${monthLabel(p.month)} ${change(p.profit)}" onfocus="bookInspect(this)" onpointerenter="bookInspect(this)" onclick="bookInspect(this)">
+      ${p.profit==null?'<span>—</span>':`<i class="${p.profit<0?'loss':''}" style="top:${p.profit<0?50:50-h}%;height:${h}%"></i>`}${monthLabel(p.month)[0]}</button>`
+  }).join('')}</div><div class="readout" aria-live="polite"></div></section>`
+}
+function bookInspect(btn){
+  const p=ledger.periods[+btn.dataset.t]
+  $('.readout').textContent=monthLabel(p.month)+' · '+change(p.profit)+' · '+rateText(p.rate)
+  document.querySelectorAll('.bars button').forEach(b=>b.classList.toggle('active',b===btn))
+}
+function bookCalendar(){
+  const list=ledger.periods.slice(0,end+1), years=new Set(list.map(p=>p.month.slice(0,4)))
+  const field=eurosMode?'profit':'rate', format=eurosMode?change:rateText
+  const max=Math.max(1,...list.map(p=>Math.abs(p[field]||0)))
+  const rows=[...years].map(y=>{
+    const year=list.filter(p=>p.month.startsWith(y))
+    const total=eurosMode?(year.every(p=>p.profit!=null)?year.reduce((s,p)=>s+Number(p.profit),0):null):bookGrowth(year)
+    return `<tr><th>${y}</th>${months.map((label,i)=>{
+      const p=year.find(x=>Number(x.month.slice(5))===i+1), v=p?.[field]
+      const color=v==null?'transparent':`rgba(${v<0?'192,57,79':'14,143,102'},${.06+.3*Math.abs(v)/max})`
+      return `<td style="background:${color}"><span>${label}</span>${format(v)}</td>`
+    }).join('')}<td class="annual-total"><span>Acum.</span>${eurosMode?change(total):signedRate(total)}</td></tr>`
+  }).join('')
+  return `<section class="calendar"><div class="row"><h2>Resultados mensuales</h2><div class="ranges">
+    ${[false,true].map(x=>`<button class="${eurosMode===x?'on':''}" onclick="eurosMode=${x};render()">${x?'Euros':'Porcentaje'}</button>`).join('')}</div></div>
+    <table><thead><tr><th>Año</th>${months.map(m=>'<th>'+m.slice(0,3)+'</th>').join('')}<th>Acum.</th></tr></thead><tbody>${rows}</tbody></table>
+    <p class="footnote">Desde el primer mes importado hasta el seleccionado. Rentabilidades simples enlazadas. Las rayas indican meses fuera de la serie o sin datos suficientes.</p></section>`
+}
+function bookCompare(){
+  const {asset,other,benchmark,months}=comparisonState
+  const selected=[asset,...(other>=0?[other]:[])].map(i=>current().funds[i])
+  const list=ledger.periods.slice(0,end+1)
+  const start=months===24?0:Math.max(0,end-months)
+  const rates=[[],[],[],[]]
+  let first=end
+  // Usar solo el tramo común consecutivo que termina en el mes seleccionado.
+  for(let t=end;t>start;t--){
+    const p=list[t], [y,m]=p.month.split('-').map(Number)
+    const b=benchmarks[benchmark][1][(y-2024)*12+m-1]
+    const positions=selected.map(f=>p.funds.find(x=>x.isin===f.isin))
+    const prev=selected.map(f=>list[t-1].funds.find(x=>x.isin===f.isin))
+    if(b==null||p.rate==null||positions.some((x,i)=>x?.rate==null||x.closed||!prev[i]?.price)) break
+    rates[0].unshift(positions[0].rate/100)
+    rates[1].unshift(p.rate/100)
+    rates[2].unshift(b/10000)
+    if(other>=0) rates[3].unshift(positions[1].rate/100)
+    first=t-1
+  }
+  if(first===end) return null
+  const names=[escapeName(selected[0].name),'Mi cartera',benchmarks[benchmark][0]]
+  if(other>=0) names.push(escapeName(selected[1].name))
+  const series=names.map((name,i)=>{
+    const line=acumular(rates[i])
+    if(!line) return null
+    const annual=anualizar(line.at(-1),end-first)
+    return {name,line,start:first,gross:100*(line.at(-1)-1),annual:annual==null?null:annual*100}
+  })
+  return series.every(Boolean)?series:null
+}
+
+function bookChart(){
+  const plot=$('.plot'), total=page===0||page===4
+  const w=Math.max(100,plot.clientWidth-77), h=plot.clientHeight-42
+  const start=range===24?0:Math.max(0,end-range)
+  const list=ledger.periods.slice(start,end+1)
+  const series=[list.map((p,i)=>total?netWorth(start+i):num(p.closing)),list.map(p=>total?num(p.closing):+p.capital)]
+  const data=series.flat().filter(Number.isFinite)
+  if(!data.length){
+    plot.innerHTML='<div class="blank-chart">Sin valoraciones disponibles para este periodo</div>'
+    return
+  }
+  const low=Math.min(...data), high=Math.max(...data)
+  const spread=high-low||Math.max(Math.abs(high)*.1,10)
+  const min=low-.08*spread, max=high+.08*spread
+  const x=i=>65+w*(list.length===1?.5:i/(list.length-1))
+  const y=v=>12+h*(max-v)/(max-min)
+  const grid=Array.from({length:5},(_,i)=>{
+    const v=min+(max-min)*i/4
+    return `<text y="${y(v)+4}">${axisMoney(v)}</text><path d="M65 ${y(v)}h${w}" stroke="#eee"/>`
+  }).join('')
+  const step=Math.max(1,Math.ceil(list.length/(w<390?3:6)))
+  const ticks=list.map((p,i)=>(list.length-1-i)%step?'':`<text x="${x(i)}" y="${h+37}" text-anchor="${list.length>1&&i===list.length-1?'end':'middle'}">${monthLabel(p.month).slice(0,3)} ${p.month.slice(2,4)}</text>`).join('')
+  const lines=series.map((values,k)=>{
+    const color=k?'#848493':'#992950'
+    const path=values.map((v,i)=>v==null?'':(values[i-1]==null?'M':'L')+x(i)+' '+y(v)).join(' ')
+    const dots=values.map((v,i)=>v==null||values[i-1]!=null&&values[i+1]!=null?'':`<circle cx="${x(i)}" cy="${y(v)}" r="3" fill="${color}"/>`).join('')
+    return `<path d="${path}" fill="none" stroke="${color}" stroke-width="${k?2:3}" stroke-dasharray="${k?'6 5':'none'}"/>${dots}`
+  }).reverse().join('')
+  plot.innerHTML=`<svg font-size="11" fill="#71717a" aria-hidden="true">${grid}${ticks}${lines}</svg><div class="tip" hidden></div>`
+  const tip=plot.querySelector('.tip')
+  let idx=list.length-1
+  function show(i){
+    idx=Math.max(0,Math.min(list.length-1,i))
+    tip.hidden=false
+    tip.innerHTML=monthLabel(list[idx].month)+'<br>'+(total?'Patrimonio':'Inversiones')+' · '+amount(series[0][idx])+
+      '<br>'+(total?'Invertido':'Capital neto')+' · '+amount(series[1][idx])
+    tip.style.left=Math.max(0,Math.min(x(idx),plot.clientWidth-tip.offsetWidth))+'px'
+  }
+  plot.onpointermove=plot.onpointerdown=e=>show(Math.round((e.clientX-plot.getBoundingClientRect().left-65)*(list.length-1)/w))
+  plot.onblur=plot.onpointerleave=()=>tip.hidden=true
+  plot.onkeydown=e=>{if(['ArrowLeft','ArrowRight'].includes(e.key)) show(idx+(e.key==='ArrowLeft'?-1:1))}
+}
+function bookReport(){
+  const p=current()
+  const lines=['Datos ficticios · EUR · Ámbito local · Lote '+p.batch,
+    (p.closing==null?'Borrador':'Cierre')+' · '+coverageLabel(p),
+    'Apertura · '+amount(p.opening),'Entradas · '+amount(p.inflow),'Salidas · '+amount(p.outflow),
+    'En tránsito · '+amount(p.transit),'Valor de inversiones · '+amount(p.closing),
+    'Beneficio mensual · '+change(p.profit)+' · '+rateText(p.rate),'Beneficio acumulado · '+change(p.cumulative),
+    'Compras / objetivo · '+amount(p.purchases)+' / '+amount(plan.mensual),
+    'Saldo en cuentas · '+amount(liquid(end)),'Patrimonio total · '+amount(netWorth(end)),
+    ...p.issues.map(()=> 'Traspaso pendiente de conciliación'),
+    ...(!hasCash(end)?['Saldo de cuentas sin declarar']:[]),'',
+    ...p.funds.map(f=>f.name+' · '+f.units.replace('.',',')+' participaciones · '+(f.closed?'Cerrado':f.value==null?'Precio pendiente':amount(f.value)+' · '+localDay(f.date)))]
+  return `<section><h2>${date(end)}</h2><pre>${escapeName(lines.join('\n'))}</pre>
+    <button class="primary" onclick="copyReport(this)">Copiar resumen para ChatGPT</button>
+    <button onclick="exportBook('md')">Descargar Markdown</button>
+    <button onclick="exportBook('csv')">Descargar CSV</button></section>`+bookAlerts()
+}
+function exportBook(format){
+  const p=current()
+  const quote=s=>'"'+(/^[\s]*[=@+\-]/.test(s)?"'":'')+s.replaceAll('"','""')+'"'
+  const csv=['mes;fondo;participaciones;fecha_vl;precio;valor_eur;beneficio_mes;beneficio_acumulado',
+    ...p.funds.map(f=>[p.month,quote(f.name),f.units,f.date,f.price,f.value,f.profit,f.gain].join(';'))]
+  const text=format==='csv'?csv.join('\r\n'):'# '+date(end)+'\n\n'+$('pre').textContent.replace(/[\\\x60*_[\]<>]/g,'\\$&').replaceAll('\n','  \n')
+  const link=document.createElement('a')
+  link.download='Cierre-'+p.month+'-lote-'+p.batch+'.'+format
+  link.href=URL.createObjectURL(new Blob([text],{type:format==='csv'?'text/csv':'text/markdown'}))
+  link.click()
+  setTimeout(()=>URL.revokeObjectURL(link.href),1000)
+}
+const bookViews=[bookHome,bookInvestments,bookMovements,bookReport,bookWealth,comparison,bookAllocation,bookRiskPage,bookAccounts,bookPlan,bookPerformance,bookCalendar,importPage]

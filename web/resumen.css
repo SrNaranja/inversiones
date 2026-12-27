@@ -169,3 +169,22 @@ body[data-view=informes] .primary{margin:5px 0}
 @media(max-width:380px){
   .wealth-tabs button{font-size:11px}
 }
+[data-book=csv] .table td small{display:block;margin-top:3px;font-size:11px}
+[data-book=csv] .table .row,[data-book=csv] .title{flex-wrap:wrap}
+[data-book=csv] .quick-link b,[data-book=csv] .kpi-cards b{overflow-wrap:anywhere}
+[data-book=csv] .bars button span{position:absolute;top:43%}
+[data-book=csv] .blank-chart{height:100%;display:grid;place-items:center;color:#706c73;text-align:center}
+[data-book=csv] .alerts{margin:8px 0}
+[data-book=csv] .table td{max-width:320px;overflow-wrap:anywhere;white-space:normal}
+[data-book=csv] .scroll{max-height:62vh}
+[data-book=csv] .table .name{text-align:left}
+[data-book=csv] .quick-charts>.summary-mix{min-width:0}
+#monthly #long-example{padding-left:0;margin-top:8px}
+@media(max-width:740px){
+  [data-book=csv] .date{max-width:100%}
+  [data-book=csv] section.table table{width:max-content;min-width:100%}
+  [data-book=csv] .table td{max-width:175px}
+  [data-book=csv] .quick-charts .row{flex-wrap:wrap}
+}
+.demo a{color:inherit;text-decoration:none;font-weight:bold}
+.demo a:hover{text-decoration:underline}

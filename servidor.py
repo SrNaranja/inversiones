@@ -8,13 +8,14 @@ import os
 import sqlite3
 import shutil
 import importador
+import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent
 WEB = ROOT / 'web'
-VERSION = 4
+VERSION = 5
 DOT_FILES = {
     '/Instrucciones-Dot.txt': ROOT/'Instrucciones-Dot.txt',
     '/MyInvestor-2024-03.csv': ROOT/'ejemplos'/'MyInvestor-2024-03.csv',
@@ -98,10 +99,15 @@ def valid(key, data):
                 and all(type(data[k]) in (int,float) and 0 <= data[k] <= v for k,v in limits.items())
                 and integer(data['indice'],6) and integer(data['meses'],120)
                 and math.isclose(sum(data[k] for k in ('fija','variable','liquido')),100))
+    if isinstance(key,str) and re.fullmatch(r'class/XX[A-Z0-9]{10}',key):
+        return data in ('fija','variable','pendiente')
     if not isinstance(key,str) or not isinstance(data,list) or len(data)>100:
         return False
     group, _, month = key.partition('/')
-    if group != 'accounts' or month not in map(str,range(12,25)):
+    if group=='liquid' or re.fullmatch(r'sample-[1-9][0-9]{0,15}',group):
+        if not re.fullmatch(r'(?:19[0-9]{2}|20[0-9]{2}|2100)-(?:0[1-9]|1[0-2])',month):
+            return False
+    elif group != 'accounts' or month not in map(str,range(12,25)):
         return False
     types = ['Corriente','Ahorro']
     ids=set()
@@ -149,6 +155,15 @@ def funds(path, data=None):
         return importador.process(conn,data)
 
 
+def example_view():
+    """Ensayo efímero. Nunca abre la base de datos configurada."""
+    with contextlib.closing(sqlite3.connect(':memory:')) as conn:
+        importador.migrate(conn,2)
+        request = dict(action='example',revision=0)
+        preview = importador.process(conn,request)
+        return importador.process(conn,dict(request,confirm=preview['token']))
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -164,6 +179,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path=urlsplit(self.path).path
+        if path=='/api/ejemplo':
+            return self.send(200,json.dumps(example_view()).encode())
         if path in DOT_FILES:
             return self.send(200,DOT_FILES[path].read_bytes(),'text/csv' if path.endswith('.csv') else 'text/plain')
         if path in ('/api/demo','/api/fondos'):

@@ -1,5 +1,6 @@
 // Esta pantalla nunca modifica las series simuladas del panel.
 function importPage(){
+  if(tour) return '<section><h2>Ejemplo temporal de tres años</h2><p>El histórico guardado está separado de esta prueba.</p><a class="link" href="./#importar">Salir del ejemplo e importar un CSV →</a></section>'
   return connected ? '<div id="imports" aria-busy="true">Leyendo los lotes…</div>'
     : '<section>Para importar ejemplos abre la aplicación con el servidor Python y SQLite.</section>'
 }
@@ -49,9 +50,10 @@ async function startImports(){
         <ol><li>Pide a Dot el CSV del mes.</li><li>Abre el archivo aquí para ver las operaciones.</li><li>Confirma los movimientos nuevos.</li></ol>
         <a href="Instrucciones-Dot.txt" download>Instrucciones para Dot ↓</a>
         <a href="${dotFile}" download>Ejemplo de CSV ↓</a>
+        ${!book.counts.mov&&!book.counts.vl&&!book.counts.fiscal?'<div><button class="link" id="long-example">Probar 3 años con precios y cuentas →</button></div>':'<div><a href="?ejemplo=3#resumen">Explorar tres años sin guardar →</a></div>'}
       </aside>
     </div>
-    <p class="dot-privacy"><b>Solo datos ficticios.</b> Usa el ejemplo con identificadores XX. El histórico de prueba está separado del Resumen.</p>`
+    <p class="dot-privacy"><b>Solo datos ficticios.</b> Usa el ejemplo con identificadores XX. Al confirmar, el panel mostrará el histórico importado con sus propios saldos.</p>`
   }
   function bindMonthly(){
     const zone=find('#drop-zone'), picker=find('#monthly-file')
@@ -73,6 +75,7 @@ async function startImports(){
       loadMonthly([...e.dataTransfer.files])
     }
     find('#monthly-example').onclick=()=>loadMonthly()
+    if(find('#long-example')) find('#long-example').onclick=()=>run('example')
   }
   async function loadMonthly(files){
     if(busy) return
@@ -222,6 +225,10 @@ async function startImports(){
     find('#preview').onclick=()=>run('import')
     if(find('#undo')) find('#undo').onclick=()=>run('undo')
     drawPeriods()
+    if(saved&&ledger){
+      const status=find('#csv-saved [role=status]')
+      status.insertAdjacentHTML('beforeend',' <button class="link" onclick="go(0)">Ver resumen →</button>')
+    }
   }
   function reset(){
     find('#csv-editor').hidden=false
@@ -266,6 +273,8 @@ async function startImports(){
         book=await request({...pending,confirm:draft.token,reviewed})
         const imported=pending.monthly?{count:draft.changes.filter(x=>x.status==='new').length,
           month:draft.changes[0].row.fecha_operacion.slice(0,7)}:null
+        const target=imported?.month||draft.changed.at(-1)
+        setBook(book,target)
         draw(true,imported)
         if(imported&&find('#csv-month')){
           find('#csv-month').value=imported.month
@@ -306,6 +315,7 @@ async function startImports(){
     })
     find('#review').innerHTML=`<section>
       <div class="row"><h2>${d.undo?'Revertir lote '+d.undo:'Vista previa del lote'}</h2><small>Sin guardar</small></div>
+      ${pending.action==='example'?'<p class="dot-info">Enero de 2023 a diciembre de 2025 · 108 compras, 108 precios y saldos mensuales de dos cuentas ficticias. Puedes revertir la prueba desde esta misma pestaña.</p>':''}
       ${d.undo?'<p>Se recuperará el estado anterior del histórico. Se conserva el registro de los lotes.</p>':
         `<div class="csv-kpis">${card('Nuevas',n('new'))}${card('Duplicadas',n('duplicate'))}${card('Correcciones',n('correction'))}${card('Dudosas',uncertain)}${card('Errores',n('error'))}</div>`}
       ${d.errors.map(note).join('')}${d.warnings.map(note).join('')}
@@ -316,7 +326,7 @@ async function startImports(){
       <div class="row csv-actions"><div>${d.review&&d.canSave?'<label><input type="checkbox" id="reviewed"> He revisado los cambios y avisos</label>':''}</div>
       <div><button id="cancel">Cancelar</button> ${d.canSave?`<button class="primary" id="confirm" ${d.review?'disabled':''}>${d.undo?'Confirmar reversión':'Confirmar lote'}</button>`:''}</div></div>
       </section>`
-    find('#cancel').onclick=reset
+    find('#cancel').onclick=()=>{if(pending.action==='import'&&!find('#advanced').open) clear();else reset()}
     bindConfirm()
   }
   function historyTable(){
@@ -333,12 +343,14 @@ async function startImports(){
       <select id="csv-month">${list.map(p=>`<option value="${p.month}">${name(p.month)}${p.closing==null?' · Borrador':''}</option>`).join('')}</select></label>
       <select aria-label="Versión del cierre" id="csv-version"></select></div><div id="csv-detail"></div>`
     function selectMonth(){
+      selectPeriod(find('#csv-month').value)
       const versions=book.versions[find('#csv-month').value].filter(v=>v.period)
       find('#csv-version').innerHTML=versions.map((v,i)=>`<option value="${i}">${i?'Anterior':'Vigente'} · Lote ${v.batch}</option>`).join('')
       const show=()=>detail(versions[find('#csv-version').value])
       find('#csv-version').onchange=show
       show()
     }
+    if(ledger) find('#csv-month').value=current().month
     find('#csv-month').onchange=selectMonth
     selectMonth()
   }
@@ -401,6 +413,7 @@ async function startImports(){
   }
   try{
     book=await request()
+    setBook(book)
     draw()
     root.setAttribute('aria-busy','false')
   }catch{
