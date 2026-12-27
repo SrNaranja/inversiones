@@ -1,0 +1,196 @@
+"""Servidor de demostración con ajustes y cierres ficticios. Sin dependencias externas."""
+import argparse
+import contextlib
+import json
+import math
+import mimetypes
+import os
+import sqlite3
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlsplit
+
+ROOT = Path(__file__).resolve().parent
+WEB = ROOT / 'web'
+VERSION = 2
+
+
+def check_db(conn):
+    if conn.execute("PRAGMA integrity_check").fetchall() != [('ok',)] or conn.execute("PRAGMA foreign_key_check").fetchall():
+        raise ValueError("Base dañada. Restaura la copia compatible en otro directorio.")
+
+
+def backup(conn, target):
+    target.touch(mode=0o600, exist_ok=False)
+    with contextlib.closing(sqlite3.connect(target)) as dst:
+        conn.backup(dst)
+        check_db(dst)
+
+
+def open_existing(path):
+    conn = sqlite3.connect(path.resolve().as_uri()+'?mode=rw', uri=True)
+    conn.execute("PRAGMA foreign_keys=ON")
+    return conn
+
+
+def prepare(path, create=False):
+    if path.resolve().is_relative_to(ROOT):
+        raise ValueError("El directorio de datos debe estar fuera del proyecto.")
+    if create:
+        path.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+        path.touch(mode=0o600, exist_ok=False)
+    with contextlib.closing(open_existing(path)) as conn:
+        check_db(conn)
+        if create:
+            conn.executescript('''BEGIN;
+                CREATE TABLE settings(key TEXT PRIMARY KEY, body TEXT NOT NULL, revision INTEGER NOT NULL);
+                PRAGMA user_version=1;
+                COMMIT;''')
+        version = conn.execute('PRAGMA user_version').fetchone()[0]
+        if version not in (1, VERSION):
+            raise ValueError("Versión no compatible. Revisa la ruta y la copia de seguridad.")
+        if version == 1:
+            conn.execute('BEGIN IMMEDIATE')
+            with conn, contextlib.closing(open_existing(path)) as reader:
+                if not create:
+                    backup(reader, path.with_suffix('.v1.sqlite3'))
+                conn.execute('CREATE TABLE revisions(key TEXT, body TEXT NOT NULL, revision INTEGER, PRIMARY KEY(key,revision))')
+                conn.execute('INSERT INTO revisions SELECT key,body,revision FROM settings')
+                conn.execute('PRAGMA user_version=2')
+                check_db(conn)
+        conn.execute('SELECT key,body,revision FROM settings LIMIT 0')
+        conn.execute('SELECT key,body,revision FROM revisions LIMIT 0')
+
+
+def integer(n, top):
+    return type(n) is int and 0 <= n <= top
+
+
+def valid(key, data):
+    if key == 'plan':
+        limits = dict(fija=100, variable=100, liquido=100, mensual=99999999, gastos=99999999,
+                      meses=120, reserva=99999999, indice=6)
+        return (isinstance(data, dict) and data.keys() == limits.keys()
+                and all(type(data[k]) in (int,float) and 0 <= data[k] <= v for k,v in limits.items())
+                and integer(data['indice'],6) and integer(data['meses'],120)
+                and math.isclose(sum(data[k] for k in ('fija','variable','liquido')),100))
+    if not isinstance(key,str) or not isinstance(data,list) or len(data)>100:
+        return False
+    group, _, month = key.partition('/')
+    if group != 'accounts' or month not in map(str,range(12,25)):
+        return False
+    types = ['Corriente','Ahorro']
+    ids=set()
+    for item in data:
+        if not isinstance(item,dict) or set(item) != {'id','name','type','cents'}:
+            return False
+        if not (integer(item['id'],2**53-1) and item['id'] not in ids and item['type'] in types
+                and isinstance(item['name'],str) and 0<len(item['name'].strip())<=32
+                and integer(item['cents'],9999999999)):
+            return False
+        ids.add(item['id'])
+    return True
+
+
+def state(path, update=None):
+    with contextlib.closing(open_existing(path)) as conn, conn:
+        conn.execute('BEGIN IMMEDIATE' if update else 'BEGIN')
+        if conn.execute('PRAGMA user_version').fetchone()[0] != VERSION:
+            raise ValueError()
+        if update is None:
+            result = {}
+            for key, body, rev in conn.execute('SELECT key,body,revision FROM settings'):
+                data=json.loads(body)
+                if not valid(key,data):
+                    raise ValueError()
+                result[key]={'data':data,'revision':rev}
+            return result
+        key, data, revision = update['key'], update['data'], update['revision']
+        if not valid(key,data) or not integer(revision,2**53-1):
+            raise ValueError()
+        old = conn.execute('SELECT revision FROM settings WHERE key=?',(key,)).fetchone()
+        if revision != (old[0] if old else 0):
+            return None
+        row=(key,json.dumps(data,ensure_ascii=False,allow_nan=False),revision+1)
+        conn.execute('INSERT INTO revisions VALUES(?,?,?)',row)
+        conn.execute('INSERT OR REPLACE INTO settings VALUES(?,?,?)',row)
+        return {'revision':revision+1}
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def send(self, code, body, mime='application/json'):
+        self.send_response(code)
+        self.send_header('Content-Type',mime+'; charset=utf-8')
+        self.send_header('Content-Length',str(len(body)))
+        self.send_header('Cache-Control','no-store')
+        self.send_header('X-Content-Type-Options','nosniff')
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        path=urlsplit(self.path).path
+        if path == '/api/demo':
+            try:
+                payload=state(self.server.db_path)
+            except (sqlite3.Error,ValueError):
+                return self.send(503,b'{}')
+            return self.send(200,json.dumps(payload).encode())
+        name='index.html' if path=='/' else path[1:]
+        if name not in self.server.files:
+            return self.send(404,b'{}')
+        body=(WEB/name).read_bytes()
+        if name=='index.html':
+            body=body.replace(b'<html lang="es">',b'<html lang="es" data-store="sqlite">')
+        self.send(200,body,mimetypes.guess_type(name)[0])
+
+    def do_POST(self):
+        if (urlsplit(self.path).path!='/api/demo' or self.headers.get('X-Demo')!='1'
+                or self.headers.get_content_type()!='application/json'
+                or self.headers.get('Sec-Fetch-Site','same-origin')!='same-origin'):
+            return self.send(403,b'{}')
+        try:
+            size=int(self.headers.get('Content-Length','0'))
+            if not 0<size<=65536:
+                raise ValueError()
+            response=state(self.server.db_path,json.loads(self.rfile.read(size)))
+        except (ValueError,TypeError,KeyError,RecursionError):
+            return self.send(400,b'{}')
+        except sqlite3.Error:
+            return self.send(503,b'{}')
+        if response is None:
+            return self.send(409,b'{}')
+        self.send(200,json.dumps(response).encode())
+
+
+def make_server(path,port=3000,cloud=False):
+    server=ThreadingHTTPServer(('0.0.0.0' if cloud else '127.0.0.1',port),Handler)
+    server.db_path=path
+    server.files={p.name for p in WEB.iterdir() if p.suffix in ('.js','.css','.html') and not p.is_symlink()}
+    return server
+
+
+if __name__ == '__main__':
+    os.umask(0o077)
+    parser=argparse.ArgumentParser()
+    parser.add_argument('--datos',type=Path,required=True)
+    parser.add_argument('--crear',action='store_true')
+    parser.add_argument('--copia',type=Path)
+    parser.add_argument('--cloud-demo',action='store_true')
+    parser.add_argument('--puerto',type=int,default=3000)
+    args=parser.parse_args()
+    db=args.datos.resolve()/'demo.sqlite3'
+    try:
+        prepare(db,args.crear)
+        if args.copia:
+            if args.copia.resolve().is_relative_to(ROOT):
+                raise ValueError("La copia debe quedar fuera del proyecto.")
+            with contextlib.closing(open_existing(db)) as source:
+                backup(source,args.copia)
+        elif not args.crear:
+            with make_server(db,args.puerto,args.cloud_demo) as server:
+                server.serve_forever()
+    except (sqlite3.Error,OSError,ValueError) as exc:
+        parser.exit(1,f'No se pudo iniciar. Revisa la ruta o restaura una copia compatible. {exc}\n')

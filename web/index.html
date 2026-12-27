@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Inversiones · Mi cartera</title>
+  <link rel="stylesheet" href="panel.css">
+  <script src="demo.js" defer></script>
+  <link rel="stylesheet" href="comparar.css">
+  <script src="retornos.js" defer></script>
+  <script src="comparar.js" defer></script>
+  <link rel="stylesheet" href="patrimonio.css">
+  <script src="patrimonio.js" defer></script>
+  <link rel="stylesheet" href="resumen.css">
+  <script src="indicadores.js" defer></script>
+  <script src="resumen.js" defer></script>
+  <script src="panel.js" defer></script>
+</head>
+<body>
+  <header>
+    <div class="bar">
+      <div class="brand"><div class="logo" aria-hidden="true"><i></i><i></i><i></i></div>Inversiones</div>
+      <nav aria-label="Secciones"></nav>
+      <span class="demo">Datos ficticios</span>
+    </div>
+  </header>
+  <main>
+    <div class="row title">
+      <div><h1></h1><small id="statusLine"></small></div>
+      <label class="date">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+          <rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 2v6m10-6v6M3 11h18"/>
+        </svg>
+        <select aria-label="Mes de cierre"></select>
+      </label>
+    </div>
+    <div id="storage-error" role="alert"></div><div id="content"></div>
+  </main>
+  <dialog aria-labelledby="detailTitle"></dialog>
+</body>
+</html>

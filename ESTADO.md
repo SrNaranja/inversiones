@@ -1,0 +1,50 @@
+# Inversiones · Demostración 0.5 en Cloud
+
+## Resumen, indicadores y persistencia · 0.5
+
+- Una sola cartera con todas sus posiciones y movimientos. Resumen comparte el total, saldo, inversión, evolución y desglose de Patrimonio. Ambas secciones conservan acceso a Reparto, Riesgo, Cuentas y Objetivos. Propiedades y otros bienes se aplazan.
+- Nueve indicadores aprobados. Se destacan TIR personal, rendimiento a doce meses y diferencia con el índice. También se incluyen caídas, volatilidad provisional, coste estimado, concentración, cobertura, desviación del reparto y cumplimiento del plan. Los supuestos y cifras de demostración son ficticios.
+- Servidor Python de demostración. SQLite externo y versionado para saldos y objetivos, con revisiones, comprobación de conflictos, copia y restauración. Los cierres de inversión, los índices y las operaciones siguen simulados. No se trasladan automáticamente datos de la pestaña temporal de 0.4.
+- En Cloud pasaron datos.py y portabilidad.py, y las pruebas de navegador concepto.py, comparar.py, indicadores.py y patrimonio.py en Chromium a 390, 768 y 1440 px. No se ha comprobado Safari ni hardware físico.
+- Remoto origin configurado para GitHub. Sin publicación ni autorización para datos privados. No se ha instalado en HAOS.
+- Siguiente etapa prevista: completar el motor de cartera e importación con validación y conciliación. Después se evaluarán el acceso de Ingress y el empaquetado.
+- Las notas de las versiones anteriores describen el estado histórico de cada entrega.
+
+## Patrimonio · 0.4
+
+- General, Reparto, Riesgo y Cuentas con enlaces directos. En Reparto se clasifica cada posición de prueba una sola vez. Se asume que Brisa es renta fija y el resto renta variable. Las cuentas forman el ahorro líquido.
+- Riesgo muestra una escala propia de 1 a 5 según la pérdida estimada en un escenario hipotético de −25 % en renta variable, −5 % en renta fija y 0 % en cuentas. Se comparan la inversión y el total con cuentas. No hay calificación oficial ni datos reales.
+- Saldos ficticios editables en céntimos para un mes concreto en la pestaña actual. Se usa sessionStorage solo para la simulación de saldos, con alternativa en memoria. No hay movimientos bancarios ni persistencia SQLite en la web. La futura instalación requiere identificadores estables y distinguir una cuenta sin dato de una cuenta a cero.
+- En Cloud se verificaron portabilidad.py y las pruebas de navegador concepto.py, comparar.py y patrimonio.py en Chromium a 390, 768 y 1440 px. No se ha instalado en HAOS.
+- KPI_Y_HOME_ASSISTANT.md recoge propuestas de indicadores y el plan de implementación. Pendientes la selección de indicadores y el alcance del piloto. GitHub sigue sin conectar.
+
+## Comparar · 0.3
+
+- Desde Comparar o la ficha de una posición se puede elegir una de las seis inversiones y uno de siete índices simulados, con la cartera invertida como segunda serie. Las series del índice son ficticias incluso cuando aparece el nombre de un índice conocido.
+- La gráfica de rentabilidad bruta acumulada admite porcentaje y base 100, con inspección mensual y leyenda interactiva. Las barras muestran la tasa anualizada compuesta desde 12 meses. El cuadro compara las rentabilidades brutas en puntos porcentuales.
+- El prototipo supone costes e impuestos nulos. Estima los rendimientos mensuales mediante Dietz modificado con aportación al final del día 5 y los enlaza geométricamente. No es una TWR exacta ni una TIR personal. La vista principal conserva la rentabilidad simple sobre capital aportado.
+- Pasaron pruebas/portabilidad.py, pruebas/concepto.py y pruebas/comparar.py en Cloud. Las pruebas web cubren Chromium a 390, 768 y 1440 px. No se conectaron fuentes de precios, GitHub ni Home Assistant.
+
+## Diseño revisado con el propietario
+
+- Panel compacto con cifras, gráficos y tabla ordenable. En móvil la tabla precede a los gráficos secundarios.
+- Por petición del propietario, el diseño adelanta categorías de las fases posteriores de REQUISITOS.md. En Inversiones aparecen al mismo nivel fondos, cartera Metal de MyInvestor como posición agregada, ETF y acciones individuales. Todas las cifras y operaciones son ficticias.
+- Patrimonio suma inversiones y saldos de cuentas en cada cierre. El líquido queda fuera del cálculo del rendimiento de las inversiones. Los porcentajes de Patrimonio usan el total patrimonial y los de Inversiones usan solo el valor invertido.
+- La vista estática usa web/demo.js, independiente de los CSV. No hay persistencia, conexión bancaria, precios externos ni importación. Los datos se han creado para probar la presentación, no para reconstruir operaciones.
+- En 0.2 se comprobaron las cinco vistas, los filtros, el detalle de Metal, el orden y las sumas de 13 cierres en Chromium de Cloud a 390, 768 y 1440 px. Pasó el ensayo SQLite independiente. Pendientes Safari y equipos físicos.
+- Próximo paso previsto tras validar el diseño y acordar GitHub, desarrollar el modelo persistente y el flujo de fondos. GitHub sigue sin conectar.
+
+## Acordado
+
+- Desarrollo en Codex Cloud exclusivamente con ejemplos sintéticos. La primera entrega es la web de fondos para validar antes de instalar.
+- Aplicación web portable y datos privados persistentes. Primer destino de uso en Home Assistant OS. Posibilidad de traslado posterior sin reimportación.
+- Distribución prevista desde GitHub público, sin publicar nada hasta que el propietario lo autorice. El código y los archivos de ejemplo pueden viajar juntos. Las bases reales, copias, configuraciones privadas y extractos nunca se incorporan al proyecto.
+- Revisar con el propietario cualquier cambio de alcance, coste, alojamiento, distribución o visibilidad antes de hacerlo.
+
+## Verificado en un entorno temporal
+
+El ensayo de referencia en Python y SQLite procesa dos veces cuatro operaciones ficticias sin duplicarlas. Comprueba los dos cierres y conserva el vínculo del traspaso. Simula el fallo de una migración, comprueba la reversión, aplica una actualización y verifica dos reaperturas en otro directorio. Restaura por separado la copia de la versión antigua y comprueba que una ruta errónea no abre una base vacía.
+
+## Pendiente
+
+Implementar la web con el flujo completo de fondos descrito en REQUISITOS.md. La prueba de referencia no es el motor de producción. Probar de nuevo con la implementación, incluido el acceso de usuario. Quedan pendientes las pruebas de navegador del flujo completo, montaje en Home Assistant, actualización en el dispositivo y migración de la web. No existe aún versión instalable ni repositorio publicado desde esta entrega.

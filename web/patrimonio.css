@@ -1,0 +1,96 @@
+.wealth-tabs{display:flex;width:fit-content;background:#ebeae8;border-radius:10px;padding:4px;gap:3px;margin:0 0 16px}
+.wealth-tabs button{font-weight:500;color:#57535a;background:none;border:none;padding:9px 22px}
+.wealth-tabs button[aria-pressed=true]{color:var(--wine);font-weight:bold;background:white;box-shadow:0 1px 5px #34132216;border-radius:7px}
+.wealth-tabs button:hover{color:var(--wine)}
+.wealth-duo{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.wealth-duo section,.method-risk,.account-editor{padding:21px}
+.wealth-duo,.account-editor,.risk-summary{font-variant-numeric:tabular-nums}
+.mix{display:flex;align-items:center;justify-content:space-evenly;gap:24px;margin-top:22px}
+.mix-ring{width:min(43%,200px);aspect-ratio:1;border-radius:50%;display:grid;place-items:center}
+.mix-ring>div{border-radius:50%;background:white;width:76%;aspect-ratio:1;display:grid;place-content:center;gap:6px;text-align:center}
+.mix-ring b{font-size:clamp(14px,1.3vw,18px);overflow-wrap:anywhere;max-width:128px}
+.mix-list{flex:1}
+.mix-list>div{padding-block:12px}
+.mix-list>div+div{border-top:1px solid var(--line)}
+.mix-list small{display:block;margin:4px 0 0 18px}
+.mix-history{display:flex;gap:2%;margin:24px 0 12px}
+.month-stack{flex:1;min-width:0;padding:0;display:grid;border:none;gap:9px;font-size:12px;color:#686873}
+.month-stack span{display:flex;flex-direction:column;height:150px;overflow:hidden;border-radius:5px}
+.month-stack i{display:block}
+.month-stack.picked{font-weight:bold;color:var(--wine)}
+.month-stack:hover{opacity:.82}
+#mix-readout{display:flex;align-items:center;justify-content:space-between;font-size:13px;gap:8px;flex-wrap:wrap}
+#mix-readout i{margin-right:5px}
+.footnote,.account-editor p,.method-risk p,.risk-summary{line-height:1.55;color:#55545e}
+.footnote{font-size:13px}
+.risk-heading{margin:19px 0 12px}
+.risk-grade{display:flex;align-items:baseline;gap:18px;margin:18px 0;font-size:21px}
+.risk-grade strong{font-size:36px;color:var(--wine)}
+.risk-grade small{font-size:18px}
+.risk-scale{display:grid;grid-template-columns:repeat(5,1fr);gap:7px;font-size:12px;text-align:center;color:#64626b}
+.risk-scale i{display:block;height:11px;background:var(--risk);margin-bottom:10px;border-radius:3px;opacity:.5}
+.risk-scale .chosen i{opacity:1;outline:2px solid #2d2b32;outline-offset:2px}
+.risk-scale .chosen{color:#26252a;font-weight:bold}
+.risk-scale div:nth-child(1){--risk:#297267}
+.risk-scale div:nth-child(2){--risk:#89ac61}
+.risk-scale div:nth-child(3){--risk:#dba633}
+.risk-scale div:nth-child(4){--risk:#dc7338}
+.risk-scale div:nth-child(5){--risk:#ae3152}
+.risk-loss{margin-top:24px;padding-top:16px;border-top:1px solid var(--line);flex-wrap:wrap}
+.risk-loss b{color:#a72446}
+.risk-summary{margin-top:12px;background:#faf0f3;border-color:#efdae0;color:#603046}
+.account-editor{margin-top:12px}
+.account-editor>.row{flex-wrap:wrap}
+.account-item{display:grid;align-items:center;grid-template-columns:1fr 1fr auto;gap:24px;border-top:1px solid var(--line);padding:16px 0}
+.account-item small{display:block;margin-top:5px}
+.account-item div:first-child,.breakdown td:first-child{overflow-wrap:anywhere;white-space:normal}
+.account-item div:nth-child(2){text-align:right}
+.account-links{padding-top:18px;border-top:1px solid var(--line)}
+#account-form label{display:block;margin-top:12px;font-weight:bold}
+#account-form input,#account-form select{display:block;width:100%;margin-top:4px;border:1px solid #d6d3d5;border-radius:7px;padding:10px;color:inherit;font:400 16px Arial;background:white}
+#account-form small{display:block;margin:12px 0}
+#account-form [role=alert]{color:#a72446;margin:10px 0}
+#account-status:not(:empty){padding:10px 0;color:#107657}
+#account-form .primary{margin-left:auto}
+@media(max-width:1030px){
+  .mix{gap:16px}.mix-ring{width:37%}.mix-ring b{font-size:13px;max-width:92px}
+  .wealth-duo section{padding:15px}
+  #mix-readout{font-size:12px}
+}
+@media(max-width:900px){
+  .wealth-duo{grid-template-columns:1fr}
+  .mix-ring{width:165px}.mix-ring b{font-size:15px;max-width:115px}
+  .mix{justify-content:center;gap:30px}
+  .mix-list{max-width:380px}
+  .mix-history{margin-top:16px}
+}
+@media(max-width:580px){
+  .wealth-tabs{width:100%;gap:0}
+  .wealth-tabs button{flex:1;padding:10px 2px}
+  .mix{gap:12px;margin-top:12px}
+  .mix-ring{width:36%}.mix-ring b{font-size:12px;max-width:82px}
+  .mix-list{font-size:12px}
+  .mix-list .row{gap:3px}
+  .month-stack{font-size:10px}
+  .month-stack span{height:110px}
+  #mix-readout b{width:100%}
+  .breakdown table,.stress table{width:100%;table-layout:fixed;white-space:normal}
+  .breakdown td,.stress td,.breakdown th,.stress th{font-size:11px;padding:10px 4px;overflow-wrap:anywhere}
+  .breakdown .name,.stress .name{gap:3px}
+  .breakdown .dot,.stress .dot{width:7px;height:7px}
+  .breakdown .row,.stress .row,.risk-card>.row{flex-wrap:wrap}
+  .breakdown th:nth-child(3){width:24%}
+  .breakdown th:last-child{width:17%}
+  .risk-scale{font-size:10px;gap:6px}
+  .method-risk,.account-editor{padding:14px}
+  .account-item{gap:8px;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) auto}
+  .account-item button{padding:9px}
+  .account-item small{font-size:11px}
+  .account-item b{overflow-wrap:anywhere}
+  .wealth b{white-space:normal;overflow-wrap:anywhere}
+  .account-editor .primary{padding:9px}
+}
+@media(max-width:370px){
+  .mix{flex-direction:column}.mix-ring{width:120px}.mix-list{width:100%}
+  .risk-scale{font-size:9px;gap:5px}
+}

@@ -1,0 +1,47 @@
+.section-title{margin:18px 0 12px}
+.mode{padding:5px 0;border:none;font-weight:bold;letter-spacing:-.3px}
+.kpi-detail{margin:12px 0}
+.kpi-cards,.edit-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.kpi-cards{font-variant-numeric:tabular-nums;margin:16px 0 4px}
+.kpi-cards>div{border-top:1px solid var(--line);padding-top:11px}
+.kpi-cards b{display:block;font-size:19px;letter-spacing:-.5px;margin:6px 0}
+.kpi-cards small{display:block;line-height:1.4;font-size:12px}
+.kpi-detail details{padding-bottom:0}
+.edit-grid{margin:18px 0}
+.edit-grid label{font-size:13px;font-weight:bold}
+.edit-grid input,.edit-grid select{width:100%;margin-top:7px;display:block;padding:10px;border:1px solid #dcd7d9;border-radius:8px;font:400 16px Arial;color:inherit;background:white}
+[role=alert]{color:#a72446}
+#goal-form .primary{flex:none}
+.summary-tables{grid-template-columns:1fr 1.15fr}
+.performance b{font-size:clamp(17px,1.5vw,23px)}
+@media(max-width:1050px){
+  .summary-tables{grid-template-columns:1fr}
+  .kpi-cards,.edit-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:740px){
+  .wealth-tabs{max-width:100%;width:100%;gap:0;margin-bottom:12px}
+  .wealth-tabs button{padding:10px 1px;flex:1;font-size:12px}
+  #content:has(.grid){display:block}
+  #content .grid{display:grid;gap:12px;margin:12px 0}
+  .grid section:nth-child(n+2){order:0}
+  .summary-tables{margin-top:12px}
+  .kpi-cards b{font-size:16px}
+  .kpi-cards small{font-size:11px}
+  .section-title,.kpi-detail .row,.deviation .row{flex-wrap:wrap;gap:6px}
+  .deviation :is(td,th):last-child{display:none}
+  .deviation table{white-space:normal;table-layout:fixed}
+  .deviation :is(td,th){font-size:11px;padding:10px 3px}
+  .deviation :is(td,th):first-child{width:31%}
+  .deviation .name{gap:4px}
+  .edit-grid{gap:10px}
+  .edit-grid label{display:flex;flex-direction:column;justify-content:space-between}
+  .edit-grid select{padding-inline:3px}
+  .mode{font-size:14px}
+  .performance b{overflow-wrap:anywhere;white-space:normal}
+}
+@media(max-width:380px){
+  .wealth-tabs button{font-size:11px}
+  .grid .row{flex-wrap:wrap}
+}
+.plan-line{font-size:13px;line-height:1.55;margin:14px 0 0;padding:11px 0 0;border-top:1px solid var(--line);color:#545261}
+.readout{font-size:12px}
