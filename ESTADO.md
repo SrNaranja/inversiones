@@ -1,4 +1,14 @@
-# Inversiones · Demostración 0.8 en Cloud
+# Inversiones · 0.10 en desarrollo
+
+## TIR con cobros · 0.10
+
+- Ya implementada y probada la TIR con ventas parciales y totales, dividendos netos, comisiones y agrupación por día. Se excluyen traspasos internos, operaciones futuras e historiales externos incompletos. Se añaden los activos restantes al final. No se anualiza antes de 365 días entre flujos netos.
+- El panel indica cuándo falta valoración, no hay solución o hay varias. Límite conservador de 24 cambios de signo. Pruebas libro.py e indicadores.py en Chromium y portabilidad.py correctas. Sin cambios de instalación.
+- Pendientes precios externos, TWR y validación de fuentes antes de integrar un proveedor. No se han probado equipos físicos.
+
+## Panel conectado · 0.9
+
+- Las importaciones confirmadas alimentan todas las pestañas. El patrimonio requiere saldos del mes y fondos valorados. Clasificación por ISIN y cuentas por mes en SQLite 5. La vista ?ejemplo=3#resumen usa 36 meses ficticios aislados en memoria. Comprobadas actualización desde esquema 4 simulado, restauración en otra carpeta y reversión. Git local 6bd797d.
 
 ## Archivo mensual de Dot · 0.8
 

@@ -22,24 +22,75 @@ function anualizar(factor, meses) {
   return factor ** (12 / meses) - 1
 }
 
-// TIR para desembolsos seguidos por una única valoración final positiva.
-// La solución es única en ese caso. Otros patrones de signo quedan sin estimar.
-function tirPersonal(compras, cierre, importe){
-  if(!compras.length || !Number.isFinite(importe) || importe<=0 ||
-    !Number.isFinite(cierre) || compras.some(([dia,coste])=>
-      !Number.isFinite(dia) || dia>=cierre || !Number.isFinite(coste) || coste<=0)) return null
-  const plazos=compras.map(([dia,coste])=>[(cierre-dia)/86400000/365,coste])
-  if(Math.max(...plazos.map(p=>p[0]))<1) return null
-  const diferencia=r=>plazos.reduce((s,[anios,coste])=>s+coste*(1+r)**anios,0)-importe
-  let a=-1,b=1
-  while(diferencia(b)<0 && b<1e6) b*=2
-  if(diferencia(b)<0) return null
-  for(let n=0;n<80;n++){
-    const r=(a+b)/2
-    if(diferencia(r)>0) b=r
-    else a=r
+// x = -log(1 + TIR). Descontamos los flujos por días reales con base 365.
+// Dividir por una exponencial positiva conserva las raíces. Al escoger el
+// primer cambio de signo como origen, la derivada tiene un cambio menos.
+// Sus ceros separan intervalos monótonos donde basta la bisección.
+function raicesTir(terms,limit,depth=0){
+  const first=terms[0][1]
+  const split=terms.findIndex(([,v])=>Math.sign(v)!==Math.sign(first))
+  if(split<0) return []
+  if(depth>=24) return null
+  const pivot=terms[split][0]
+  const derivative=terms.filter(([t])=>t!==pivot).map(([t,v])=>[t,v*(t-pivot)])
+  const critical=raicesTir(derivative,limit,depth+1)
+  if(!critical) return null
+  function sign(x){
+    // Escalar por el mayor exponente evita desbordamientos.
+    const origin=x>0?terms.at(-1)[0]:terms[0][0]
+    let sum=0,magnitude=0
+    for(const [t,v] of terms){
+      const term=v*Math.exp((t-origin)*x)
+      sum+=term
+      magnitude+=Math.abs(term)
+    }
+    return Math.abs(sum)<=1e-13*magnitude?0:Math.sign(sum)
   }
-  return (a+b)/2
+  const cuts=[-limit,...critical,limit], roots=[]
+  let left=sign(cuts[0])
+  for(let i=1;i<cuts.length;i++){
+    let a=cuts[i-1],b=cuts[i]
+    const right=sign(b)
+    if(right===0) roots.push(b)
+    if(left*right<0){
+      for(let j=0;j<80;j++){
+        const mid=(a+b)/2, side=sign(mid)
+        if(!side){a=b=mid;break}
+        if(side===left) a=mid
+        else b=mid
+      }
+      roots.push((a+b)/2)
+    }
+    left=right
+  }
+  return roots
+}
+
+// Convención de entrada mantenida para la maqueta. Desembolsos positivos y cobros negativos.
+function resultadoTir(flows,close,value){
+  const unavailable=reason=>({rate:null,reason})
+  if(!Number.isFinite(close)||!Number.isFinite(value)||value<0) return unavailable('Falta valoración')
+  const dates=new Map()
+  for(const [day,cost] of [...flows,[close,-value]]){
+    if(!Number.isFinite(day)||day>close||!Number.isFinite(cost)) return unavailable('Flujo inválido')
+    dates.set(day,(dates.get(day)||0)-Math.round(cost*100))
+  }
+  const cash=[...dates].filter(([,v])=>v!==0).sort((a,b)=>a[0]-b[0])
+  if(!cash.length||cash[0][1]>=0) return unavailable('Sin desembolso inicial')
+  const year=365*86400000
+  if(cash.at(-1)[0]-cash[0][0]<year) return unavailable('Menos de 365 días')
+  const terms=cash.map(([day,v])=>[(day-cash[0][0])/year,v])
+  // A esta distancia el término extremo domina incluso con flujos separados por un solo día.
+  const roots=raicesTir(terms,year/86400000*100)
+  if(!roots) return unavailable('Demasiados cambios de signo')
+  if(!roots.length) return unavailable('Sin solución')
+  if(roots.length>1) return unavailable('Varias TIR posibles')
+  const rate=Math.expm1(-roots[0])
+  if(!Number.isFinite(rate)||rate<=-1) return unavailable('Fuera de rango')
+  return {rate,reason:'Anualizada desde el inicio'}
+}
+function tirPersonal(compras,cierre,importe){
+  return resultadoTir(compras,cierre,importe).rate
 }
 
 function analizarCaidas(factores){

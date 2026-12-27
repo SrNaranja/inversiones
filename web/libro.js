@@ -111,10 +111,11 @@ function bookRisk(t,withCash){
 function bookTir(){
   const p=current()
   const rows=ledger.ops.filter(r=>r.fecha_operacion.slice(0,7)<=p.month)
-  if(p.closing==null||rows.some(r=>r.traspaso_id.startsWith('EXT-')||['DIVIDENDO','VENTA'].includes(r.tipo))) return null
-  const flows=rows.filter(r=>['COMPRA','COMISION'].includes(r.tipo)).map(r=>[Date.parse(r.fecha_operacion),+r.neto])
+  if(rows.some(r=>r.traspaso_id.startsWith('EXT-'))) return {rate:null,reason:'Historial externo incompleto'}
+  const flows=rows.filter(r=>!r.traspaso_id).map(r=>[Date.parse(r.fecha_operacion),
+    ['VENTA','DIVIDENDO'].includes(r.tipo)?-Number(r.neto):Number(r.neto)])
   const [y,m]=p.month.split('-').map(Number)
-  return tirPersonal(flows,Date.UTC(y,m,0),+p.closing)
+  return resultadoTir(flows,Date.UTC(y,m,0),num(p.closing))
 }
 function bookGrowth(list){
   if(!list.length||list.some(p=>p.rate==null)) return null
@@ -130,6 +131,7 @@ function wealthStrip(){
   </section>`
 }
 function bookHome(){
+  const tir=bookTir()
   const p=current(), risk=bookRisk(end,true)
   const year=end<11?null:bookGrowth(ledger.periods.slice(end-11,end+1))
   const cover=hasCash(end)&&plan.gastos?numberES(Math.max(0,cash(end)-plan.reserva)/plan.gastos)+' meses':'—'
@@ -138,7 +140,7 @@ function bookHome(){
     ${summaryButton('Beneficio acumulado',change(p.cumulative),'Desde el inicio','go(10)',tone(p.cumulative))}
     ${summaryButton('Resultado mensual',change(p.profit),rateText(p.rate)+' · Simple','go(10)',tone(p.profit))}
     ${summaryButton('Rentabilidad · 12 meses',signedRate(year),'Simple enlazada','go(10)',tone(year))}
-    ${summaryButton('TIR personal',signedRate(bookTir()),'Anualizada · Desde inicio','go(10)')}
+    ${summaryButton('TIR personal',signedRate(tir.rate),tir.reason,'go(10)')}
     </section><div class="quick-charts">${evolution()}${bookMix()}</div>
     <section class="quick health">
     ${summaryButton('Riesgo patrimonial',risk?risk.score+' / 5 · '+riskLevels[risk.score-1]:'—','Escala simulada','go(7)')}
@@ -251,19 +253,20 @@ function bookPlan(){
     (desvio?deviationTable({desvio}):'<p>La desviación requiere un patrimonio positivo, valorado y clasificado, sin traspasos pendientes.</p>')+bookAlerts()+goalPage()
 }
 function bookPerformance(){
+  const tir=bookTir()
   const p=current(), list=ledger.periods.slice(0,end+1)
   const year=list.filter(x=>x.month.slice(0,4)===p.month.slice(0,4))
   const gain=year.every(x=>x.profit!=null)?year.reduce((s,x)=>s+Number(x.profit),0):null
   return cards([['Resultado mensual',change(p.profit),rateText(p.rate)+' · Simple'],
     ['Resultado del año',change(gain),'Desde '+monthLabel(year[0].month)],
     ['Beneficio acumulado',change(p.cumulative),'Capital neto · '+amount(p.capital)],
-    ['TIR personal',signedRate(bookTir()),'Anualizada desde el inicio']])+
+    ['TIR personal',signedRate(tir.rate),tir.reason]])+
     `<div class="two-col">${evolution()}${bookBars(list.slice(-12))}</div>`+
     cards([['Apertura',amount(p.opening),date(end)],['Entradas',amount(p.inflow),'Sin traspasos internos'],
       ['Salidas',amount(p.outflow),'Incluye dividendos'],['Cierre',amount(p.closing),coverageLabel(p)]])+
     `<details class="method"><summary>Cómo se calculan los resultados</summary>
     <p>Resultado mensual = cierre − apertura − entradas + salidas. Se divide entre apertura más entradas para el porcentaje simple. Los totales de varios meses enlazan estos porcentajes y son aproximados.</p>
-    <p>La TIR usa fechas de ejecución y base 365. Se muestra solo con al menos un año, valoración positiva y desembolsos seguidos de una valoración final, sin ventas, dividendos ni traspasos externos. Los huecos en precios dejan el resultado mensual sin calcular.</p></details>`+bookAlerts()
+    <p>La TIR usa fechas de ejecución y base 365. Cuenta compras y comisiones como desembolsos, ventas y dividendos netos como cobros y el valor final una sola vez. Excluye traspasos internos. Requiere 365 días de flujos y una solución única. Los huecos en precios dejan el resultado mensual sin calcular.</p></details>`+bookAlerts()
 }
 function bookBars(list){
   const max=Math.max(1,...list.map(p=>Math.abs(p.profit||0)))

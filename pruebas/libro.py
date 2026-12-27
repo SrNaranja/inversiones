@@ -158,6 +158,39 @@ def incomplete(p,url):
     assert p.locator('.date option').count()==13
 
 
+def tir_con_cobros(p):
+    # Dos periodos de 365 días. El dividendo del primer año y los cobros
+    # finales equivalen a una rentabilidad anual del 10 %.
+    p.evaluate("""()=>{
+      const day=86400000, y=365*day
+      const check=(v,msg)=>{if(!v) throw Error(msg)}
+      const near=(a,b)=>a!=null&&Math.abs(a-b)<1e-9
+      check(near(tirPersonal([[0,100],[y,-10],[2*y,-50]],2*y,60),.1),'venta parcial')
+      check(near(tirPersonal([[0,100],[y,-10],[2*y,-110]],2*y,0),.1),'venta total')
+      check(near(tirPersonal([[0,100],[y,-20],[y,10]],2*y,110),.1),'mismo día')
+      check(near(tirPersonal([[0,100],[y,-80]],2*y,0),-.2),'pérdida')
+      check(tirPersonal([[0,100],[day,-120]],2*y,0)===null,'venta temprana')
+      check(resultadoTir([[0,100],[y,-230],[2*y,132]],2*y,0).reason==='Varias TIR posibles','dos raíces')
+      check(resultadoTir([[0,100],[y,-10],[2*y,100]],2*y,0).reason==='Sin solución','sin raíz')
+      const previous=ledger
+      const original=end
+      try{
+        const row=(fecha_operacion,tipo,neto,traspaso_id='')=>({fecha_operacion,tipo,neto,traspaso_id})
+        end=0
+        ledger={periods:[{month:'2023-12',closing:'60'}],ops:[
+          row('2021-12-31','COMPRA',99),row('2021-12-31','COMISION',1),
+          row('2022-01-03','TRASPASO_SALIDA',40,'INT'),row('2022-01-09','TRASPASO_ENTRADA',40,'INT'),
+          row('2022-12-31','DIVIDENDO',10),row('2023-12-31','VENTA',50),row('2024-01-02','COMPRA',500)]}
+        check(near(bookTir().rate,.1),'flujos del libro')
+        ledger.periods[0].closing=null
+        check(bookTir().rate===null,'sin precio')
+        ledger.periods[0].closing='60'
+        ledger.ops.push(row('2022-01-01','TRASPASO_ENTRADA',40,'EXT-1'))
+        check(bookTir().rate===null,'historial incompleto')
+      }finally{ledger=previous;end=original}
+    }""")
+
+
 if __name__=='__main__':
     with sync_playwright() as pw, tempfile.TemporaryDirectory() as folder:
         browser=pw.chromium.launch(executable_path='/usr/bin/chromium', args=['--no-sandbox'])
@@ -166,6 +199,7 @@ if __name__=='__main__':
         errors=[]
         p.on('pageerror',lambda e: errors.append(str(e)))
         restore(p,folder)
+        tir_con_cobros(p)
         print('Migración y restauración correctas',flush=True)
         with instancia() as url:
             long_example(p,url)
