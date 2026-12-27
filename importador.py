@@ -42,7 +42,7 @@ def read(conn, revision):
     return dict(revision=revision, examples=examples(), active=active_batch(conn,revision), history=history, versions=versions,
                 sample=book.get('sample'), panel=panel_history(book['periods'],[x['row'] for x in book['mov']],
                     [x['row'] for x in book['vl']]),
-                records={k:book[k] for k in HEADERS}, **summary(book))
+                extra=book.get('extra',[]),records={k:book[k] for k in HEADERS}, **summary(book))
 
 
 def apply_rows(book, data, batch):
@@ -54,12 +54,22 @@ def apply_rows(book, data, batch):
             or not isinstance(es,bool) or not isinstance(attached,str)):
         raise ValueError()
     changes = []
+    grouped = {}
     for kind, text in files.items():
         try:
             rows = parse(kind,text,es,attached.strip().upper())
         except (ValueError,csv.Error) as exc:
             changes.append(dict(source=kind,line=1,status='error',detail=str(exc)))
             continue
+        for item in rows:
+            grouped.setdefault(item['source'],[]).append(item)
+    if data.get('monthly'):
+        dates={item['row'].get('fecha_operacion',item['row'].get('fecha_vl',''))[:7]
+               for group in grouped.values() for item in group if 'row' in item}
+        if len(dates)>1 or set(files)!={'mov'}:
+            raise ValueError()
+    for kind,rows in grouped.items():
+        book.setdefault(kind,[])
         index = {} if kind=='fiscal' else {key_for(kind,x['row']): x for x in book[kind]}
         seen = set()
         if kind=='fiscal' and all('row' in x for x in rows):
@@ -96,7 +106,7 @@ def apply_rows(book, data, batch):
                         continue
                     else:
                         status = 'correction'
-                        change['detail'] = 'Sustituye el VL anterior de '+old['row']['precio']+' €.'
+                        change['detail'] = 'Sustituye el dato anterior de '+old['row']['precio']+' '+old['row']['divisa']+'.'
                         book[kind].remove(old)
                 seen.add(key)
             change['status'] = status
@@ -132,7 +142,7 @@ def process(conn, data=None):
         changes = apply_rows(book,data,batch)
     else:
         raise ValueError()
-    if sum(len(book[k]) for k in HEADERS)>15000:
+    if sum(len(book[k]) for k in HEADERS)+len(book.get('extra',[]))>15000:
         raise ValueError('Demasiadas filas activas para esta demostración.')
     periods, errors, warnings = evaluate([x['row'] for x in book['mov']], [x['row'] for x in book['vl']])
     if any(x['status']=='error' for x in changes):

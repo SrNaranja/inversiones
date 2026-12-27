@@ -104,6 +104,32 @@ def parse_row(kind, row, es, attached):
     return notes
 
 
+CLOSING_TYPES = {'VL','METAL','ETF','ACCION','INDICE','FX'}
+
+
+def monthly_quote(row, es):
+    for key in ('cartera','referencia','fondo','isin'):
+        field(row,key)
+    if any(row[k] for k in ('fecha_valor','participaciones','bruto','comisiones','gastos','impuestos','retenciones','neto','traspaso_id')):
+        raise ValueError('Un cierre no puede incluir datos de ejecución.')
+    row['isin']=row['isin'].upper()
+    if not re.fullmatch('XX[A-Z0-9]{10}',row['isin']):
+        raise ValueError('Solo se admiten identificadores ficticios XX.')
+    typ, currency = row['tipo'],row['divisa']
+    if (not re.fullmatch('[A-Z]{3}',currency) or (typ in ('VL','METAL') and currency!='EUR')
+            or (typ=='FX' and currency=='EUR')):
+        raise ValueError('Divisa incompatible con el tipo de cierre.')
+    price=number(row['precio'],es)
+    if price<=0:
+        raise ValueError('El cierre debe ser positivo.')
+    row['fecha_operacion']=day(row['fecha_operacion'],es)
+    row['precio']=format(price,'f')
+    if typ=='VL':
+        return 'vl',dict(fecha_vl=row['fecha_operacion'],isin=row['isin'],precio=row['precio'],
+                         divisa=currency,tipo=typ,fuente=row['referencia'])
+    return 'extra',row
+
+
 def parse(kind, text, es=False, attached=''):
     """Devuelve las filas originales junto con sus valores normalizados."""
     source = text.lstrip('\ufeff').splitlines(keepends=True)
@@ -127,7 +153,11 @@ def parse(kind, text, es=False, attached=''):
             if len(values)!=len(fields):
                 raise ValueError('Número de columnas incorrecto.')
             row=dict(zip(fields,(v.strip() for v in values)))
-            item['notes']=parse_row(kind,row,es,attached)
+            if kind=='mov' and row['tipo'] in CLOSING_TYPES:
+                item['source'],row=monthly_quote(row,es)
+                item['notes']=[]
+            else:
+                item['notes']=parse_row(kind,row,es,attached)
             item['row']=row
         except ValueError as exc:
             item['error']=str(exc)
@@ -141,6 +171,8 @@ def key_for(kind,row):
     if kind=='mov':
         branch = row['tipo'] if row['tipo'].startswith('TRASPASO') else 'ORDEN'
         return row['cartera'],row['referencia'],branch
+    if kind=='extra':
+        return row['tipo'],row['isin'],row['fecha_operacion'][:7]
     return row['isin'],row['fecha_vl']
 
 

@@ -24,7 +24,7 @@ def monthly(page, url):
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         page.click('#monthly-example')
         page.wait_for_selector('#confirm')
-        assert page.locator('.dot-lines li').count()==4
+        assert page.locator('.dot-lines li').count()==11
         assert '450,00' in page.inner_text('#review')
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         page.click('#back')
@@ -44,7 +44,8 @@ def monthly(page, url):
     page.click('#confirm')
     page.wait_for_selector('#csv-saved [role=status]')
     assert '4 movimientos guardados' in page.inner_text('#csv-saved')
-    assert 'Pendiente' in page.inner_text('#csv-detail')
+    assert '470,00' in page.inner_text('#csv-detail')
+    assert '(5)' in page.inner_text('#stored-quotes summary')
     assert 'Movimientos de marzo' in page.inner_text('#csv-detail')
     page.reload()
     page.wait_for_selector('#drop-zone')
@@ -68,6 +69,18 @@ def monthly(page, url):
     page.click('#confirm')
     page.wait_for_selector('#csv-saved [role=status]')
     assert page.request.get(url+'api/fondos').json()['counts']['mov']==5
+    page.reload()
+    page.wait_for_selector('#choose')
+    price=text.splitlines()[5].replace(';117;', ';118;')
+    load(text.splitlines()[0]+'\n'+price)
+    page.wait_for_selector('#reviewed')
+    assert page.is_disabled('#confirm')
+    page.check('#reviewed')
+    page.click('#confirm')
+    page.wait_for_selector('#csv-saved [role=status]')
+    saved=page.request.get(url+'api/fondos').json()
+    assert saved['counts']['mov']==5 and saved['counts']['vl']==2
+    assert len(saved['extra'])==5 and saved['periods'][0]['closing']=='826.00'
     assert not errors,errors
 
 

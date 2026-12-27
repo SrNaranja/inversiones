@@ -1,5 +1,11 @@
 # Inversiones · 0.10 en desarrollo
 
+## CSV mensual unificado · 0.10
+
+- Instrucciones comunes para Dot y el hilo de finanzas. La cabecera de 17 columnas acepta los movimientos anteriores, precios de ejecución de los justificantes y filas VL independientes para el cierre mensual. Se admiten meses con solo precios.
+- Las filas METAL, ETF, ACCION, INDICE y FX se validan y conservan en el mismo lote. Se consultan en Otros cierres guardados. Sus cálculos e integración con el panel siguen pendientes. Sin conexión al correo ni proveedores.
+- Ejemplo actualizado en la misma ruta. Pruebas Cloud de importación, duplicados, corrección de VL, compatibilidad anterior, reversión, restauración y navegador correctas. Sin cambios en la instalación.
+
 ## TWR de cartera · 0.10
 
 - Rentabilidad e Informes muestran la TWR acumulada de las inversiones. Se enlazan los tramos entre flujos externos al final del día. Se exige un VL independiente por cada fondo abierto en las fechas de flujo y un cierre común. Se muestra la primera carencia cuando falta información. La comparativa y el calendario conservan la rentabilidad simple enlazada.

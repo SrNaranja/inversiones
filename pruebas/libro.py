@@ -130,7 +130,9 @@ def long_example(p,url):
 
 def incomplete(p,url):
     p.goto(url+'#importar')
-    p.click('#monthly-example')
+    # Compatibilidad con la primera versión, que solo incluía ejecuciones.
+    original=(servidor.ROOT/'ejemplos'/'MyInvestor-2024-03.csv').read_bytes().splitlines()[:5]
+    p.set_input_files('#monthly-file',dict(name='demo.csv',mimeType='text/csv',buffer=b'\n'.join(original)))
     p.click('#confirm')
     p.click('#csv-saved .link')
     assert 'Borrador' in p.inner_text('#statusLine')

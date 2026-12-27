@@ -3,3 +3,10 @@ fecha_operacion;fecha_valor;cartera;referencia;tipo;isin;fondo;participaciones;p
 2024-03-12;2024-03-13;Demo;D06;COMPRA;XX0000000028;Fondo Verde;2;60;EUR;120;0;0;0;0;120;
 2024-03-19;2024-03-20;Demo;D07;TRASPASO_SALIDA;XX0000000010;Fondo Azul;1;116;EUR;116;0;0;0;0;116;INT-MARZO
 2024-03-21;2024-03-22;Demo;D08;TRASPASO_ENTRADA;XX0000000028;Fondo Verde;2;58;EUR;116;0;0;0;0;116;INT-MARZO
+2024-03-28;;Demo;Ejemplo ficticio;VL;XX0000000010;Fondo Azul;;117;EUR;;;;;;;
+2024-03-28;;Demo;Ejemplo ficticio;VL;XX0000000028;Fondo Verde;;59;EUR;;;;;;;
+2024-03-28;;Demo;Ejemplo ficticio;METAL;XX0000000036;Cartera gestionada;;1500;EUR;;;;;;;
+2024-03-28;;Demo;Ejemplo ficticio;ETF;XX0000000044;ETF demo;;51;EUR;;;;;;;
+2024-03-28;;Demo;Ejemplo ficticio;ACCION;XX0000000052;Acción demo;;85;USD;;;;;;;
+2024-03-28;;Demo;Ejemplo ficticio;INDICE;XX0000000060;Índice demo;;3200;EUR;;;;;;;
+2024-03-28;;Demo;Ejemplo ficticio;FX;XX0000000078;USD a EUR;;0.92;USD;;;;;;;

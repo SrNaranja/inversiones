@@ -1,4 +1,4 @@
-# Inversiones · Demostración 0.8
+# Inversiones · Demostración 0.10 en desarrollo
 
 Aplicación de prueba en español para una única cartera y sus cuentas. Utiliza exclusivamente datos ficticios. El prototipo aún no tiene autenticación para datos privados ni paquete instalable en Home Assistant OS.
 
@@ -28,15 +28,15 @@ El servidor escucha en el bucle local. La opción de demostración Cloud se rese
 - **Planificación** permite ajustar reparto, gastos esenciales, reserva comprometida, cobertura, aportación y referencia simulada. Son metas globales para evaluar todos los meses. No crean operaciones.
 - **Informes** permite copiar el cierre y descargar el informe en Markdown o el detalle de valoraciones en CSV.
 
-## Importación mensual con Dot
+## Importación mensual con Dot o el hilo de finanzas
 
-En [Movimientos · Importar CSV](http://127.0.0.1:3000/#importar) pulsa **Probar con un ejemplo**. También puedes arrastrar o elegir [MyInvestor-2024-03.csv](ejemplos/MyInvestor-2024-03.csv). Verás dos compras por 450 € en total y dos ramas de un traspaso. Pulsa **Importar 4 movimientos** para guardarlos. Los movimientos quedan disponibles en el histórico incluso si el cierre está pendiente de valoración. Si repites el archivo, se omiten los duplicados. Si cambia una operación ya registrada con la misma referencia, el lote queda bloqueado para revisión.
+Entrega las [instrucciones comunes](Instrucciones-Dot.txt) al asistente elegido. Usa las mismas referencias y los mismos identificadores si cambias de asistente. En [Movimientos · Importar CSV](http://127.0.0.1:3000/#importar) abre el [ejemplo unificado](ejemplos/MyInvestor-2024-03.csv) o pulsa **Probar con un ejemplo**. Revisa antes de confirmar. En un histórico vacío las cuatro operaciones y los dos VL dejan un cierre de 470 €. Las cinco valoraciones complementarias se guardan aparte y no computan en las cifras del panel.
 
-Las [instrucciones para Dot](Instrucciones-Dot.txt) especifican la petición mensual y el formato de 17 columnas de fondos en euros. Dot entrega un único CSV por mes de ejecución y el propietario lo importa manualmente. El nombre recomendado es `MyInvestor-AAAA-MM.csv`. No se necesita un archivo de precios para registrar los movimientos. La prueba Cloud admite únicamente ejemplos ficticios. La aplicación no se conecta a Dot ni al correo, no programa tareas y no recoge archivos automáticamente.
+El archivo mensual acepta operaciones, cierres o ambos. El precio de ejecución procede del justificante, el VL de la valoración mensual. La TWR puede quedar pendiente si faltan precios en días con flujos. No se consultan proveedores ni se accede al correo. En Cloud usa únicamente datos ficticios.
 
 ## Opciones avanzadas
 
-Abre [Movimientos · Importar CSV](http://127.0.0.1:3000/#importar) en la versión con servidor. Despliega **Opciones avanzadas** y pulsa **Cargar ejemplo**, **Revisar lote** y **Confirmar lote**. El histórico de prueba se guarda en SQLite junto a los ajustes, separado de las cifras simuladas del resto del panel. Usa solo datos inventados. El filtro de identificadores XX ayuda a evitar errores y no anonimiza el texto libre.
+Abre [Movimientos · Importar CSV](http://127.0.0.1:3000/#importar) en la versión con servidor. Despliega **Opciones avanzadas** y pulsa **Cargar ejemplo**, **Revisar lote** y **Confirmar lote**. El histórico de prueba se guarda en SQLite junto a los ajustes, y alimenta el panel al confirmar las operaciones. Usa solo datos inventados. El filtro de identificadores XX ayuda a evitar errores y no anonimiza el texto libre.
 
 - El ejemplo contiene cuatro movimientos y tres precios. Enero cierra en 1.080 € y febrero en 1.238 €, con 48 € de resultado mensual y 128 € acumulados. Si repites los archivos se omiten los duplicados.
 - En febrero pulsa **Editar VL** en Fondo Verde, cambia 57 por 58, revisa y confirma. El cierre sube a 1.244 €. El selector de versión permite consultar y descargar el cierre anterior. **Revertir lote** deshace el último lote activo y conserva las revisiones. Para corregir un movimiento revierte los lotes hasta el que lo contiene y vuelve a introducir los datos corregidos en orden.
@@ -44,7 +44,7 @@ Abre [Movimientos · Importar CSV](http://127.0.0.1:3000/#importar) en la versi�
 - El motor usa la fecha de ejecución y el último valor liquidativo del mes desde el último cambio de unidades. Muestra su antigüedad a fin de mes. Cuando falta un precio o un traspaso interno queda sin conciliar, muestra un borrador con el valor parcial. La rentabilidad simple divide el resultado entre la apertura más las entradas. Los pagos de comisiones aislados se tratan como dinero aportado para cubrir el gasto. Los dividendos y reembolsos netos son salidas al titular.
 - Un traspaso interno conciliado no aporta capital a la cartera. Un identificador que empieza por `EXT-` delimita una entrada o salida del ámbito local, sin inferir el coste heredado. La fotografía fiscal opcional se asocia a un ISIN ficticio y se conserva por separado. Los fragmentos nunca crean compras o valoraciones. No se calcula una TIR completa ni se realizan consultas bancarias o de precios.
 
-El resto del panel sigue presentando la cartera e índices simulados. No introduzcas información real en la demo.
+El panel utiliza los fondos importados si hay movimientos. Los índices de la comparativa siguen simulados. No introduzcas información real en la demo.
 
 ## Copia y restauración de la demostración
 
