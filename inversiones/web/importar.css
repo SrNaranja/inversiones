@@ -58,7 +58,7 @@
 .dot-lines li{display:grid;grid-template-columns:1fr auto;gap:4px 12px;padding:10px 4px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 .dot-lines li>div:nth-child(2){text-align:right}
 .dot-lines small{display:block;margin-top:2px}
-#month-review .dot-lines .csv-note{grid-column:1/-1;margin:0}
+#month-review .dot-lines .csv-error{grid-column:1/-1;margin:0}
 #month-review .csv-actions{margin-bottom:0}
 .dot-info{background:#f1f5f8;border-radius:8px;padding:12px;color:#425875}
 #csv-saved p[role=status]{background:#e8f6f0;padding:13px;border-radius:9px;font-weight:bold}
@@ -72,3 +72,12 @@
   #month-review .csv-kpis small{display:block;min-height:36px}
   #month-review .csv-kpis b{font-size:15px}
 }
+
+#review :is(.review-errors,.review-warnings,.review-prices){margin:12px 0;padding:12px 14px;border:0;border-radius:9px;overflow-wrap:anywhere}
+.review-errors{color:#982138;background:#fff0f2}
+.review-warnings{color:#79470b;background:#fff5e6}
+.review-prices{color:#36516b;background:#eff5fa}
+#review :is(.review-warnings,.review-prices) summary{color:inherit;padding:2px 0;line-height:1.45}
+#review .review-warnings details{border:0;margin:6px 0}
+#review .review-warnings summary{font-weight:normal}
+#review :is(.review-errors,.review-warnings,.review-prices) p{margin:6px 0 0}

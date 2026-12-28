@@ -1,3 +1,9 @@
+# Inversiones · 0.11.0-beta.5
+
+- Traspasos con importes distintos. El aviso detalla fechas, netos y diferencia (entrada menos salida). Con precios completos se muestra el valor provisional en la revisión, el resumen y las inversiones. Los cierres y resultados de cartera siguen pendientes hasta justificar la diferencia. Los avisos ya guardados se detallan al recalcular el histórico. Pruebas ficticias de portabilidad, importación, libro e importar_web superadas.
+- El importador agrupa los avisos por motivo y separa los errores que impiden guardar de las valoraciones de cierre pendientes. Sin cambios en los cálculos. Pasan portabilidad, ha, mensual e importar_web con datos ficticios.
+- Icono y logotipo de tres barras para Home Assistant. Sin cambios en SQLite ni en las opciones. Los precios se siguen importando por CSV. Pendiente de comprobación en HAOS físico.
+
 # Inversiones · 0.11.0-beta.4
 
 - HAOS abre siempre la cartera privada y conserva usuario_id. La primera transición desde una base de pruebas comprueba los identificadores XX y respalda la base antes de retirar lotes y saldos en una transacción. Las carteras privadas existentes conservan los datos. El ejemplo temporal no cambia.

@@ -1,5 +1,6 @@
 """Supervisor simulado en bucle local. Solo históricos ficticios."""
 import json
+import struct
 import tempfile
 import threading
 from contextlib import closing
@@ -60,11 +61,20 @@ def private_import(page,base):
         page.set_input_files('#monthly-file',dict(name='mes.csv',mimeType='text/csv',buffer=text.encode()))
         page.wait_for_selector('#month-review')
     upload(csv.replace('ZZTEST000012','ZZTEST000013'))
+    assert page.locator('.review-errors').is_visible()
     assert 'ISIN inválido' in page.inner_text('#review') and not page.locator('#confirm').count()
     page.click('#back')
     history=csv.replace('2024-03-04','2024-02-04').replace('2024-03-05','2024-02-05')
+    history=history.replace(';0;0;0;0;', ';;0;0;0;',2)
     page.set_input_files('#monthly-file',dict(name='historico.csv',mimeType='text/csv',buffer=history.encode()))
     page.wait_for_selector('#confirm')
+    assert page.locator('.review-warnings summary').count()==1
+    assert '(2)' in page.inner_text('.review-warnings summary')
+    assert page.is_disabled('#confirm') and not page.locator('.review-errors').count()
+    assert '1 valor liquidativo en 1 mes' in page.inner_text('.review-prices summary')
+    assert not page.locator('.review-prices').evaluate('el=>el.open')
+    page.click('.review-prices summary')
+    assert 'Febrero 2024' in page.inner_text('.review-prices')
     assert 'Vista previa del lote' in page.inner_text('#review')
     assert not page.locator('#advanced').evaluate('el=>el.open')
     if page.locator('#reviewed').count():
@@ -178,6 +188,10 @@ def private_history(folder):
 
 
 if __name__=='__main__':
+    for name,size in [('icon.png',(128,128)),('logo.png',(250,100))]:
+        png=(servidor.ROOT/name).read_bytes()
+        assert png.startswith(b'\x89PNG\r\n\x1a\n')
+        assert struct.unpack('>II',png[16:24])==size
     with tempfile.TemporaryDirectory() as tmp:
         ingress(*history(Path(tmp)))
     with tempfile.TemporaryDirectory() as tmp:

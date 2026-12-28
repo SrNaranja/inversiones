@@ -128,6 +128,23 @@ def long_example(p,url):
     assert '35.530,45' in p.inner_text('pre')
 
 
+def diferencia(p,url):
+    p.goto(url+'#importar')
+    original=(servidor.ROOT/'ejemplos'/'MyInvestor-2024-03.csv').read_bytes()
+    data=original.replace(b';116;INT-MARZO',b';116.35;INT-MARZO',1)
+    p.set_input_files('#monthly-file',dict(name='demo.csv',mimeType='text/csv',buffer=data))
+    p.wait_for_selector('#reviewed')
+    assert 'Diferencia pendiente -0,35 €' in p.inner_text('#review')
+    assert 'Valor provisional' in p.inner_text('#review')
+    p.check('#reviewed')
+    p.click('#confirm')
+    p.click('#csv-saved .link')
+    assert '470,00' in p.inner_text('.wealth')
+    assert 'Provisional' in p.inner_text('.wealth')
+    p.click('.alerts button')
+    assert 'Diferencia pendiente -0,35 €' in p.inner_text('#content')
+
+
 def incomplete(p,url):
     p.goto(url+'#importar')
     # Compatibilidad con la primera versión, que solo incluía ejecuciones.
@@ -208,6 +225,8 @@ if __name__=='__main__':
         print('Migración y restauración correctas',flush=True)
         with instancia() as url:
             long_example(p,url)
+        with instancia() as url:
+            diferencia(p,url)
         with instancia() as url:
             incomplete(p,url)
         assert not errors,errors

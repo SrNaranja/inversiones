@@ -58,6 +58,14 @@ function selectPeriod(month){
     if(comparisonState.other>=current().funds.length) comparisonState.other=-1
   }
 }
+// Solo para mostrar posiciones. Los indicadores siguen usando el cierre conciliado.
+function provisional(p){
+  return p?.closing==null && p?.partial!=null && !p.missing.length && p.positions.length>0 &&
+    p.issues.length>0 && p.issues.every(msg=>msg.startsWith('Importes distintos en el traspaso '))
+}
+function investmentLabel(p){
+  return provisional(p)?'Provisional · Revisar traspasos':coverageLabel(p)
+}
 function coverageLabel(p){
   const active=p.funds.filter(f=>!f.closed)
   return active.filter(f=>f.value!=null).length+' de '+active.length+' fondos valorados'
@@ -126,7 +134,7 @@ function wealthStrip(){
   const p=current(), total=netWorth(end), previous=end>0?netWorth(end-1):null
   return `<section class="quick wealth">
     ${summaryButton('Patrimonio total',amount(total),total==null?'Datos pendientes':previous==null?'Inversiones y cuentas':signed(total-previous)+' este mes','go(4)')}
-    ${summaryButton(dot(0)+' Inversiones',amount(p.closing),coverageLabel(p),'go(1)')}
+    ${summaryButton(dot(0)+' Inversiones',amount(provisional(p)?p.partial:p.closing),investmentLabel(p),'go(1)')}
     ${summaryButton(dot(2)+' Líquido en cuentas',amount(liquid(end)),hasCash(end)?'Ver saldos':'Introducir saldo →','go(8)')}
   </section>`
 }
@@ -211,7 +219,7 @@ function bookInvestments(){
   const headers=labels.map(([k,label])=>`<button onclick="sortFund('${k}')">${label}${fundOrder===k?fundDirection===1?' ↑':' ↓':''}</button>`)
   const rows=positions.map(f=>[`<button class="name" onclick="bookDetail(${f.i})">${escapeName(f.name)}${f.closed?' · Cerrado':''}</button><small>${f.isin}</small>`,
     f.units.replace('.',','),f.price?.replace('.',',')??'—',localDay(f.date),amount(f.value),f.weight==null?'—':pct(f.weight),change(f.profit),change(f.gain)])
-  return cards([['Valor invertido',amount(p.closing),coverageLabel(p)],['Capital neto',amount(p.capital),'Entradas menos salidas'],
+  return cards([['Valor invertido',amount(provisional(p)?p.partial:p.closing),investmentLabel(p)],['Capital neto',amount(p.capital),'Entradas menos salidas'],
     ['En tránsito',amount(p.transit),'Traspasos internos'],['Costes e impuestos',amount(p.charges),p.incompleteCosts?'Parcial · Faltan datos':'Declarados este mes']])+
     table('Mis fondos',headers,rows,`<label><input type="checkbox" ${showClosed?'checked':''} onchange="showClosed=this.checked;render()"> Incluir cerrados</label>`)+
     '<p class="footnote">Pulsa un fondo para ver su ficha. El beneficio por fondo incluye las entradas y salidas por traspaso. Los costes ya están reflejados en el neto.</p>'+bookAlerts()

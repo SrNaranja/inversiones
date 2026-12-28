@@ -250,7 +250,14 @@ def _evaluate(moves,prices):
         elif out[0]['fecha_operacion']>inc[0]['fecha_operacion']:
             errors.append('Entrada anterior a la salida en '+key[1])
         elif D(out[0]['neto'])!=D(inc[0]['neto']):
-            unresolved[key]='Importes distintos en el traspaso '+key[1]
+            sent,received=D(out[0]['neto']),D(inc[0]['neto'])
+            delta=received-sent
+            def money(value):
+                return format(value,'f').replace('.',',')+' €'
+            unresolved[key]=(f"Importes distintos en el traspaso {key[1]} · "
+                             f"Salida {out[0]['fecha_operacion']} de {money(sent)} · "
+                             f"Entrada {inc[0]['fecha_operacion']} de {money(received)} · "
+                             f"Diferencia pendiente {money(delta)}")
     warnings.extend(unresolved.values())
     units=defaultdict(D)
     names,last_move={},{}

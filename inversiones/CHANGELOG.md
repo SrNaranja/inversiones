@@ -1,3 +1,10 @@
+# 0.11.0-beta.5
+
+- La revisión de CSV agrupa los avisos y separa errores, advertencias y precios pendientes.
+- Si los importes de un traspaso difieren, revisa las fechas, los importes y la diferencia en Movimientos. Con precios completos verás el valor provisional de las inversiones. La rentabilidad de la cartera queda pendiente de conciliación.
+- Nuevo icono y logotipo para Home Assistant.
+- Desde beta 4, haz una copia de seguridad y actualiza sin cambiar las opciones ni volver a importar datos. Los avisos anteriores se detallarán al recalcular el histórico.
+
 # 0.11.0-beta.4
 
 - Actualiza con copia previa. Se conserva el usuario y cualquier cartera privada existente. Los lotes y saldos de prueba anteriores se respaldan antes de dejar vacía la cartera. Sin configuración adicional.

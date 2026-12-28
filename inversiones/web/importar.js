@@ -145,6 +145,32 @@ async function startImports(){
   const sourceDate=r=>r?.fecha_operacion||r?.fecha_vl
   const quoteLabel={VL:'Valor liquidativo',METAL:'Cartera Metal',ETF:'ETF',ACCION:'Acción',INDICE:'Índice',FX:'Cambio a EUR'}
   const quoteAmount=r=>r.precio.replace('.',',')+(r.tipo==='FX'?' EUR por '+r.divisa:r.tipo==='INDICE'?' puntos': ' '+r.divisa)
+  function reviewMessages(d){
+    const groups=new Map()
+    for(const x of d.changes){
+      if(x.status!=='new'&&x.status!=='correction') continue
+      for(const reason of [...(x.notes||[]),x.detail].filter(Boolean)){
+        if(!groups.has(reason)) groups.set(reason,[])
+        groups.get(reason).push((labels[x.source]||'Otros cierres')+' · '+x.line)
+      }
+    }
+    const errors=d.errors.length?`<div class="review-errors" role="alert">
+      <b>Errores · Corrige el archivo antes de guardar</b>
+      ${d.errors.map(msg=>`<p>${esc(msg)}</p>`).join('')}</div>`:''
+    const warnings=d.warnings.length||groups.size?`<div class="review-warnings">
+      <b>Advertencias · Revisa antes de confirmar</b>
+      ${d.warnings.map(msg=>`<p>${esc(msg)}</p>`).join('')}
+      ${[...groups].map(([reason,lines])=>`<details><summary>${esc(reason)} (${lines.length})</summary>
+        <small>${lines.join(', ')}</small></details>`).join('')}
+      ${groups.size>1?'<small>Una línea puede tener varios avisos.</small>':''}</div>`:''
+    const missing=d.periods.filter(p=>d.changed.includes(p.month)&&p.missing.length)
+    const total=missing.reduce((sum,p)=>sum+p.missing.length,0)
+    const prices=total&&!d.errors.length?`<details class="review-prices">
+      <summary>Datos pendientes · ${total} ${total===1?'valor liquidativo':'valores liquidativos'} en ${missing.length} ${missing.length===1?'mes':'meses'}</summary>
+      <p>Puedes guardar los movimientos y completar los precios de cierre después. El precio de compra corresponde al día de la operación.</p>
+      ${missing.map(p=>`<p><b>${name(p.month)}</b> · ${esc(p.missing.join(', '))}</p>`).join('')}</details>`:''
+    return errors+warnings+prices
+  }
   function monthlyReview(){
     const d=draft, rows=d.changes
     const added=rows.filter(x=>x.status==='new'&&x.source==='mov')
@@ -160,22 +186,21 @@ async function startImports(){
     const details=rows.map(x=>{
       const r=x.row
       const quote=x.source!=='mov'
-      const info=[x.detail,...(x.notes||[])].filter(Boolean).join(' ')
+      const info=x.status==='error'?x.detail:''
       return `<li><div><b>${r?esc(r.fondo||r.isin):'Línea '+x.line}</b>
         <small>${r?short(sourceDate(r))+' · '+(quoteLabel[r.tipo]||operation[r.tipo])+' · '+esc(r.referencia||r.fuente):'No se puede leer esta operación'}</small></div>
         <div><b>${quote&&r?quoteAmount(r):eur(r?.neto)}</b><small class="csv-${x.status}">${x.status==='duplicate'?'Ya guardado':x.status==='error'?'Revisar':x.status==='correction'?'Corrección':'Nuevo'}</small></div>
-        ${info?`<div class="csv-note">Línea ${x.line} · ${esc(info)}</div>`:''}</li>`
+        ${info?`<div class="csv-error">Línea ${x.line} · ${esc(info)}</div>`:''}</li>`
     }).join('')
     find('#csv-editor').hidden=true
     find('#review').innerHTML=`<section id="month-review">
       <div class="row"><div><h2>${title}</h2><small>${date&&title!==month?month+' · ':''}Operaciones y cierres</small></div>
       <button id="cancel">Elegir otro archivo</button></div>
       <div class="csv-kpis">${card('Movimientos nuevos',count)}${card('Ya guardados',duplicate)}${card('Compras nuevas',eur(incoming))}</div>
-      ${d.errors.map(note).join('')}${d.warnings.map(note).join('')}
-      ${prices?'<p>Precios y valoraciones nuevos o corregidos · '+prices+(p?.closing!=null?' · Cierre de fondos '+eur(p.closing):'')+'</p>':''}
+      ${reviewMessages(d)}
+      ${prices?'<p>Precios y valoraciones nuevos o corregidos · '+prices+(p?.closing!=null?' · Cierre de fondos '+eur(p.closing):provisional(p)?' · Valor provisional '+eur(p.partial):'')+'</p>':''}
       ${rows.some(x=>x.source==='extra')?'<p class="dot-info">Metal, ETF, acciones, índices y cambios se archivan aparte. Solo los fondos afectan al panel.</p>':''}
       ${!d.errors.length&&!d.canSave?'<p>Todos los datos están en el histórico. No se volverán a sumar.</p>':''}
-      ${d.canSave&&p?.missing.length?'<p class="dot-info">Puedes guardar los movimientos ahora. La valoración del mes queda pendiente hasta recibir los precios de cierre.</p>':''}
       <ul class="dot-lines">${details}</ul>
       <div class="row csv-actions">
         ${d.review&&d.canSave?'<label><input id="reviewed" type="checkbox"> He revisado los avisos</label>':'<small>Los movimientos repetidos se omiten.</small>'}
@@ -312,7 +337,7 @@ async function startImports(){
   }
   function review(){
     const d=draft, n=k=>d.changes.filter(x=>x.status===k).length
-    const uncertain=d.changes.filter(x=>x.status==='new'&&x.notes.length).length
+    const flagged=d.changes.filter(x=>x.status==='new'&&x.notes.length).length
     const rows=d.changes.map(x=>{
       const r=x.row
       return [(labels[x.source]||'Otros cierres')+' · '+x.line,esc(r?.referencia||r?.fecha_vl||r?.['Fecha fiscal']||'—'),
@@ -323,19 +348,18 @@ async function startImports(){
     const balances=d.changed.map(m=>{
       const a=book.periods.find(p=>p.month===m), b=d.periods.find(p=>p.month===m)
       const delta=b?.closing!=null && (!a||a.closing!=null)?signed(Number(b.closing)-Number(a?.closing||0)):'—'
-      return [name(m),eur(a?.closing),b?(b.closing==null?'Borrador':eur(b.closing)):'Se retira',
+      return [name(m),eur(a?.closing),b?(provisional(b)?'Provisional · '+eur(b.partial):b.closing==null?'Borrador':eur(b.closing)):'Se retira',
         delta,eur(b?.inflow),eur(b?.outflow),eur(b?.profit),eur(b?.cumulative)]
     })
     find('#review').innerHTML=`<section>
       <div class="row"><h2>${d.undo?'Revertir lote '+d.undo:'Vista previa del lote'}</h2><small>Sin guardar</small></div>
       ${pending.action==='example'?'<p class="dot-info">Enero de 2023 a diciembre de 2025 · 108 compras, 216 precios y saldos mensuales de dos cuentas ficticias. Puedes revertir la prueba desde esta misma pestaña.</p>':''}
       ${d.undo?'<p>Se recuperará el estado anterior del histórico. Se conserva el registro de los lotes.</p>':
-        `<div class="csv-kpis">${card('Nuevas',n('new'))}${card('Duplicadas',n('duplicate'))}${card('Correcciones',n('correction'))}${card('Dudosas',uncertain)}${card('Errores',n('error'))}</div>`}
-      ${d.errors.map(note).join('')}${d.warnings.map(note).join('')}
+        `<div class="csv-kpis">${card('Nuevas',n('new'))}${card('Duplicadas',n('duplicate'))}${card('Correcciones',n('correction'))}${card('Nuevas con avisos',flagged)}${card('Líneas con error',n('error'))}</div>`}
+      ${reviewMessages(d)}
       ${d.errors.length?'':balances.length?grid(['Mes','Anterior','Nuevo cierre','Variación','Entradas','Salidas','Resultado','Acumulado'],balances):
          `<p>${d.canSave?'Sin cambios de valoración.':'Sin novedades. Las filas duplicadas se omiten.'}</p>`}
-      ${!d.errors.length?d.periods.filter(p=>d.changed.includes(p.month)&&p.missing.length).map(p=>note(name(p.month)+' · Falta VL de '+p.missing.join(', ')+'. Puedes completarlo después de guardar.')).join(''):''}
-      ${rows.length?`<details ${d.review||d.errors.length?'open':''}><summary>Revisar líneas (${rows.length})</summary>${grid(['Origen · línea','Referencia / fecha','ISIN','Importe / VL','Estado','Observaciones'],rows)}</details>`:''}
+      ${rows.length?`<details ${d.errors.length?'open':''}><summary>Revisar líneas (${rows.length})</summary>${grid(['Origen · línea','Referencia / fecha','ISIN','Importe / VL','Estado','Observaciones'],rows)}</details>`:''}
       <div class="row csv-actions"><div>${d.review&&d.canSave?'<label><input type="checkbox" id="reviewed"> He revisado los cambios y avisos</label>':''}</div>
       <div><button id="cancel">Cancelar</button> ${d.canSave?`<button class="primary" id="confirm" ${d.review?'disabled':''}>${d.undo?'Confirmar reversión':'Confirmar lote'}</button>`:''}</div></div>
       </section>`
@@ -384,7 +408,7 @@ async function startImports(){
       ${card(p.closing==null?'Valoración parcial':'Cierre',unvalued?'Pendiente':eur(p.closing??p.partial))}
       ${card('Entradas',eur(p.inflow))}${card('Salidas',eur(p.outflow))}
       ${card('Resultado mensual',eur(p.profit))}${card('Resultado acumulado',eur(p.cumulative))}</div>
-      ${p.issues.map(note).join('')}${p.missing.length?note('Los movimientos están guardados. Faltan precios de cierre para valorar todos los fondos.'):''}
+      ${p.issues.map(note).join('')}${p.missing.length?'<p class="dot-info">Movimientos guardados · Faltan precios de cierre para valorar todos los fondos.</p>':''}
       ${grid(['Fondo','Participaciones','VL (€)','Fecha VL','Fuente','Valor',''],lines)}
       <p>Apertura ${eur(p.opening)} · En tránsito ${eur(p.transit)} · Rentabilidad simple ${p.rate==null?'sin calcular por falta de valoración o de capital inicial':fmt(p.rate)+' %'}</p>
       ${current?monthOperations(p.month):''}
