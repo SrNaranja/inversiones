@@ -66,12 +66,14 @@ def private_import(page,base):
     page.click('#back')
     history=csv.replace('2024-03-04','2024-02-04').replace('2024-03-05','2024-02-05')
     history=history.replace(';0;0;0;0;', ';;0;0;0;',2)
+    # Abril tiene movimientos pero aún no tiene precios de cierre.
+    history=history.rstrip()+'\n'+csv.splitlines()[1].replace('2024-03','2024-04').replace('D05','D09')
     page.set_input_files('#monthly-file',dict(name='historico.csv',mimeType='text/csv',buffer=history.encode()))
     page.wait_for_selector('#confirm')
     assert page.locator('.review-warnings summary').count()==1
     assert '(2)' in page.inner_text('.review-warnings summary')
     assert page.is_disabled('#confirm') and not page.locator('.review-errors').count()
-    assert '1 valor liquidativo en 1 mes' in page.inner_text('.review-prices summary')
+    assert '3 valores liquidativos en 2 meses' in page.inner_text('.review-prices summary')
     assert not page.locator('.review-prices').evaluate('el=>el.open')
     page.click('.review-prices summary')
     assert 'Febrero 2024' in page.inner_text('.review-prices')
@@ -82,6 +84,15 @@ def private_import(page,base):
     page.click('#confirm')
     page.click('#csv-saved .link')
     assert '470,00' in page.inner_text('.wealth')
+    assert page.evaluate('current().month')=='2024-03'
+    assert page.inner_text('.summary-donut strong')=='—'
+    assert 'TIR en MyInvestor' in page.inner_text('.performance')
+    page.reload()
+    page.wait_for_selector('.dashboard')
+    assert page.evaluate('current().month')=='2024-03'
+    page.select_option('.date select','2')
+    assert 'Borrador' in page.inner_text('#statusLine')
+    page.select_option('.date select','1')
     page.click('#mode')
     page.wait_for_selector('.demo b')
     assert '35.530,45' in page.inner_text('.wealth')
@@ -169,7 +180,7 @@ def private_history(folder):
     ingress(db,user,True)
     denied(False)
     data=servidor.funds(db,private=True)
-    assert len(data['periods'])==2
+    assert len(data['periods'])==3
     assert len(data['history'])==1 and len(data['extra'])==5
     assert not servidor.state(db,private=True)
     servidor.state(db,dict(update,key='personal/2024-03'),private=True)

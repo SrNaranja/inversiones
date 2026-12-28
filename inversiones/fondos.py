@@ -216,7 +216,7 @@ def evaluate(moves, prices):
         return _evaluate(moves,prices)
 
 
-def _evaluate(moves,prices):
+def _evaluate(moves,prices, *, as_of=None):
     """Cierres por ejecución. Un traspaso entre meses conserva el efectivo en tránsito."""
     if not moves:
         return [],[],[]
@@ -239,6 +239,9 @@ def _evaluate(moves,prices):
         return [],['El histórico supera 50 años. Revisa las fechas.'],[]
     if len(months)*len({(r['cartera'],r['isin']) for r in moves})>25000:
         return [],['Demasiadas posiciones y meses para esta demostración.'],[]
+    # Solo en la vista, el importe de salida permanece en tránsito hasta la
+    # entrada. La discrepancia no crea efectivo residual ni un flujo externo.
+    paired={}
     unresolved={}
     for key,rows in legs.items():
         out=[r for r in rows if r['tipo']=='TRASPASO_SALIDA']
@@ -250,6 +253,9 @@ def _evaluate(moves,prices):
         elif out[0]['fecha_operacion']>inc[0]['fecha_operacion']:
             errors.append('Entrada anterior a la salida en '+key[1])
         elif D(out[0]['neto'])!=D(inc[0]['neto']):
+            if as_of is not None:
+                paired[key]=D(out[0]['neto'])
+                continue
             sent,received=D(out[0]['neto']),D(inc[0]['neto'])
             delta=received-sent
             def money(value):
@@ -266,6 +272,12 @@ def _evaluate(moves,prices):
     transit=D(0)
     issues=set()
     periods=[]
+    latest={}
+    current=as_of.isoformat()[:7] if as_of else None
+    if current and current==last:
+        for q in prices:
+            if q['fecha_vl']<=as_of.isoformat() and q['fecha_vl']>latest.get(q['isin'],{}).get('fecha_vl',''):
+                latest[q['isin']]=q
     for month in months:
         y,m=map(int,month.split('-'))
         month_end=date(y,m,calendar.monthrange(y,m)[1])
@@ -288,13 +300,15 @@ def _evaluate(moves,prices):
                 if key in unresolved:
                     issues.add(unresolved[key])
                 else:
-                    transit-=sign*amount
+                    transit-=sign*paired.get(key,amount)
             elif typ in ('COMPRA','TRASPASO_ENTRADA','COMISION'):
                 added+=amount
             else:
                 removed+=amount
         net_capital+=added-removed
         positions=[]
+        estimates=[]
+        live=month==current==last and all(r['fecha_operacion']<=as_of.isoformat() for r in by_month[month])
         partial=transit
         missing=[]
         for pos,qty in sorted(units.items()):
@@ -304,6 +318,10 @@ def _evaluate(moves,prices):
             price=quotes.get((month,isin))
             if price and price['fecha_vl']<last_move[pos]:
                 price=None
+            if live and (not price or price['fecha_vl']>as_of.isoformat()):
+                price=latest.get(isin)
+                if price:
+                    estimates.append(price['fecha_vl'])
             valuation=None
             if price is None:
                 missing.append(isin)
@@ -324,11 +342,13 @@ def _evaluate(moves,prices):
             issues=sorted(issues),opening=euros(previous),inflow=euros(added),outflow=euros(removed),
             transit=euros(transit),partial=euros(partial),closing=euros(final),profit=euros(profit),
             rate=rate,cumulative=euros(None if final is None else final-net_capital)))
+        if estimates:
+            periods[-1]['oldest']=min(estimates)
         previous=final
     return periods,errors,warnings
 
 
-def panel_history(periods, movements, prices):
+def panel_history(periods, movements, prices, *, today=None):
     """Deriva el detalle por ISIN de los cierres guardados sin reescribirlos.
 
     Una transferencia es flujo del fondo, pero no de la cartera. El resultado
@@ -336,7 +356,23 @@ def panel_history(periods, movements, prices):
     """
     with localcontext() as ctx:
         ctx.prec = 60
-        panel = _panel_history(periods, movements)
+        today=today or date.today()
+        view=periods
+        if any(p['issues'] or p['missing'] for p in periods):
+            projected,errors,_=_evaluate(movements,prices,as_of=today)
+            if not errors and [p['month'] for p in projected]==[p['month'] for p in periods]:
+                view=projected
+        panel = _panel_history(view, movements)
+        for saved,shown,item in zip(periods,view,panel):
+            if saved['closing'] is not None or shown['closing'] is None:
+                continue
+            item['provisional']=True
+            for key in ('opening','closing','profit','rate','cumulative','transit'):
+                item[key]=shown[key]
+            if 'oldest' in shown:
+                item['asOf']=today.isoformat()
+                item['oldest']=shown['oldest']
+        # La TWR estricta solo utiliza cierres y precios originales.
         _time_weighted(panel, periods, movements, prices)
         return panel
 

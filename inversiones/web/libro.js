@@ -16,7 +16,14 @@ const netWorth=t=>{
   return close!=null&&hasCash(t)?(Math.round(+close*100)+Math.round(cash(t)*100))/100:null
 }
 const classDefaults={XX0000000010:'variable',XX0000000028:'fija',XX0000000119:'variable',XX0000000127:'fija',XX0000000135:'variable'}
-const fundClass=isin=>store['class/'+isin]?.data??classDefaults[isin]??'pendiente'
+function inferredClass(name){
+  const n=name.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
+  if(/\b(mixt[oa]|multi[ -]?asset|balanced|convertibles?|allocation|mixed|flexible|inverse|short equity|alternative|hedge fund)\b/.test(n)) return 'pendiente'
+  const fixed=/\b(renta fija|fixed income|bonds?|credit (ultra|short|fund|index)|money market|tresor court terme|tresorerie|monetario|floating rate notes)\b/.test(n)
+  const equity=/\b(renta variable|equity|equities|stock|acciones|msci world|s&p ?500|small[ -]cap)\b/.test(n)
+  return fixed===equity?'pendiente':fixed?'fija':'variable'
+}
+const fundClass=f=>store['class/'+f.isin]?.data??classDefaults[f.isin]??inferredClass(f.name)
 const kindLabel={COMPRA:'Compra',VENTA:'Venta',TRASPASO_ENTRADA:'Entrada por traspaso',TRASPASO_SALIDA:'Salida por traspaso',COMISION:'Comisión',DIVIDENDO:'Dividendo'}
 function setBook(book,preferred){
   const before=ledger?.periods[end]?.month
@@ -39,10 +46,11 @@ function setBook(book,preferred){
   ledger={periods,ops,revision:book.revision,sample:book.sample}
   document.body.dataset.book='csv'
   const idx=periods.findIndex(p=>p.month===(preferred||before))
-  end=idx<0?periods.length-1:idx
+  const valued=periods.findLastIndex(p=>p.closing!=null&&!p.oldest)
+  end=idx>=0?idx:valued>=0?valued:periods.length-1
   picker.replaceChildren()
   for(let i=periods.length-1;i>=0;i--){
-    picker.add(new Option(date(i)+(periods[i].closing==null?' · Borrador':''),i))
+    picker.add(new Option(date(i)+(periods[i].provisional||periods[i].closing==null?' · '+periodState(periods[i]):''),i))
   }
   picker.value=end
   Object.assign(comparisonState,{asset:0,other:-1})
@@ -58,29 +66,37 @@ function selectPeriod(month){
     if(comparisonState.other>=current().funds.length) comparisonState.other=-1
   }
 }
-// Solo para mostrar posiciones. Los indicadores siguen usando el cierre conciliado.
+function periodState(p){
+  if(p.oldest) return 'Estimación'
+  return p.provisional?'Provisional':p.closing==null?'Borrador':'Cierre'
+}
+// La vista previa del importador conserva los cierres originales.
 function provisional(p){
   return p?.closing==null && p?.partial!=null && !p.missing.length && p.positions.length>0 &&
     p.issues.length>0 && p.issues.every(msg=>msg.startsWith('Importes distintos en el traspaso '))
 }
 function investmentLabel(p){
-  return provisional(p)?'Provisional · Revisar traspasos':coverageLabel(p)
+  if(p.oldest) return 'VL más antiguo · '+localDay(p.oldest)
+  return p.provisional?'Provisional · Revisar traspasos':coverageLabel(p)
 }
 function coverageLabel(p){
   const active=p.funds.filter(f=>!f.closed)
+  if(p.oldest) return 'VL más antiguo del '+localDay(p.oldest)+' · '+Math.round((Date.parse(p.asOf)-Date.parse(p.oldest))/86400000)+' días'
   return active.filter(f=>f.value!=null).length+' de '+active.length+' fondos valorados'
 }
 function bookStatus(){
   const p=current()
-  return (tour?'Ejemplo temporal · ':ledger.sample?'Prueba de 3 años · ':personal?'Cartera privada · ':'CSV · ')+(p.closing==null?'Borrador':'Cierre')+' · '+coverageLabel(p)+(hasCash(end)?' · '+accountsAt(end).length+' cuentas':' · Saldo pendiente')
+  return (tour?'Ejemplo temporal · ':ledger.sample?'Prueba de 3 años · ':personal?'Cartera privada · ':'CSV · ')+periodState(p)+' · '+coverageLabel(p)+(hasCash(end)?' · '+accountsAt(end).length+' cuentas':' · Saldo pendiente')
 }
 function bookAlerts(){
   const p=current(), list=[]
   if(p.missing.length) list.push([12,'Completar precios de cierre'])
   if(p.issues.length) list.push([2,'Traspasos pendientes de conciliar'])
   if(!hasCash(end)) list.push([8,'Indicar saldo de cuentas'])
-  if(p.funds.some(x=>!x.closed&&fundClass(x.isin)==='pendiente')) list.push([6,'Clasificar fondos'])
-  return list.length?`<aside class="alerts">${list.map(([i,text])=>`<button onclick="go(${i})">${text} →</button>`).join('')}</aside>`:''
+  if(p.funds.some(x=>!x.closed&&fundClass(x)==='pendiente')) list.push([6,'Clasificar fondos'])
+  const note=p.provisional?'<p class="footnote">'+(p.oldest?'Estimación con los últimos precios disponibles. ':'')+
+    (p.issues.length?'Resultados provisionales. Las diferencias entre traspasos pueden afectar al beneficio y la rentabilidad.':'')+'</p>':''
+  return list.length?note+`<aside class="alerts">${list.map(([i,text])=>`<button onclick="go(${i})">${text} →</button>`).join('')}</aside>`:''
 }
 function distributionFor(t){
   const p=ledger.periods[t]
@@ -88,7 +104,7 @@ function distributionFor(t){
   const pending={label:'Sin clasificar',color:'#9c948e',amount:0}
   const transit={label:'En tránsito',color:'#db9051',amount:+p.transit}
   for(const f of p.funds){
-    const type=fundClass(f.isin)
+    const type=fundClass(f)
     const target=type==='fija'?parts[0]:type==='variable'?parts[1]:pending
     if(f.value!=null) target.amount+=+f.value
   }
@@ -101,11 +117,12 @@ function distributionFor(t){
 }
 function bookMix(){
   const {parts,total}=distributionFor(end)
-  const complete=netWorth(end)!=null
+  const unknown=current().funds.some(f=>!f.closed&&(f.value==null||fundClass(f)==='pendiente'))
+  const complete=netWorth(end)!=null&&!unknown&&!current().provisional
   return `<section class="summary-mix"><div class="row"><h2>Distribución${complete?'':' parcial'}</h2><button class="link" onclick="go(6)">Ver detalle →</button></div>
     <div class="summary-donut" style="background:${total?'conic-gradient('+allocationGradient(parts)+')':'#ebe9e8'}">
-      <button onclick="go(6)"><strong>${total?pct(parts[1].weight):'—'}</strong><small>Renta variable</small></button>
-    </div><div>${parts.map((p,i)=>`<button class="allocation row" onclick="go(${i===2?8:6})">${classNameTag(p)}<b>${p.amount==null||!total?'—':pct(p.weight)}</b></button>`).join('')}</div>
+      <button onclick="go(6)"><strong>${total&&!unknown?pct(parts[1].weight):'—'}</strong><small>Renta variable</small></button>
+    </div><div>${parts.map((p,i)=>`<button class="allocation row" onclick="go(${i===2?8:6})">${classNameTag(p)}<b>${p.amount==null||!total||(unknown&&i<2)?'—':pct(p.weight)}</b></button>`).join('')}</div>
     </section>`
 }
 function bookRisk(t,withCash){
@@ -119,11 +136,12 @@ function bookRisk(t,withCash){
 function bookTir(){
   const p=current()
   const rows=ledger.ops.filter(r=>r.fecha_operacion.slice(0,7)<=p.month)
-  if(rows.some(r=>r.traspaso_id.startsWith('EXT-'))) return {rate:null,reason:'Historial externo incompleto'}
-  const flows=rows.filter(r=>!r.traspaso_id).map(r=>[Date.parse(r.fecha_operacion),
-    ['VENTA','DIVIDENDO'].includes(r.tipo)?-Number(r.neto):Number(r.neto)])
+  const flows=rows.filter(r=>!r.traspaso_id||r.traspaso_id.startsWith('EXT-')).map(r=>[Date.parse(r.fecha_operacion),
+    ['VENTA','DIVIDENDO','TRASPASO_SALIDA'].includes(r.tipo)?-Number(r.neto):Number(r.neto)])
   const [y,m]=p.month.split('-').map(Number)
-  return resultadoTir(flows,Date.UTC(y,m,0),num(p.closing))
+  const result=resultadoTir(flows,p.asOf?Date.parse(p.asOf):Date.UTC(y,m,0),num(p.closing))
+  if(result.rate!=null) result.reason=(p.provisional?'Provisional · ':'')+'Anualizada desde la entrada'
+  return result
 }
 function bookGrowth(list){
   if(!list.length||list.some(p=>p.rate==null)) return null
@@ -132,9 +150,12 @@ function bookGrowth(list){
 }
 function wealthStrip(){
   const p=current(), total=netWorth(end), previous=end>0?netWorth(end-1):null
+  const partial=total==null&&p.closing!=null
+  const label=partial?'Solo inversiones · Falta saldo':total==null?'Datos pendientes':
+    p.provisional?'Provisional · Inversiones y cuentas':previous==null?'Inversiones y cuentas':signed(total-previous)+' este mes'
   return `<section class="quick wealth">
-    ${summaryButton('Patrimonio total',amount(total),total==null?'Datos pendientes':previous==null?'Inversiones y cuentas':signed(total-previous)+' este mes','go(4)')}
-    ${summaryButton(dot(0)+' Inversiones',amount(provisional(p)?p.partial:p.closing),investmentLabel(p),'go(1)')}
+    ${summaryButton(partial?'Patrimonio provisional':'Patrimonio total',amount(partial?p.closing:total),label,'go(4)')}
+    ${summaryButton(dot(0)+' Inversiones',amount(p.closing),investmentLabel(p),'go(1)')}
     ${summaryButton(dot(2)+' Líquido en cuentas',amount(liquid(end)),hasCash(end)?'Ver saldos':'Introducir saldo →','go(8)')}
   </section>`
 }
@@ -148,7 +169,7 @@ function bookHome(){
     ${summaryButton('Beneficio acumulado',change(p.cumulative),'Desde el inicio','go(10)',tone(p.cumulative))}
     ${summaryButton('Resultado mensual',change(p.profit),rateText(p.rate)+' · Simple','go(10)',tone(p.profit))}
     ${summaryButton('Rentabilidad · 12 meses',signedRate(year),'Simple enlazada','go(10)',tone(year))}
-    ${summaryButton('TIR personal',signedRate(tir.rate),tir.reason,'go(10)')}
+    ${summaryButton(personal?'TIR en MyInvestor':'TIR personal',signedRate(tir.rate),tir.reason,'go(10)')}
     </section><div class="quick-charts">${evolution()}${bookMix()}</div>
     <section class="quick health">
     ${summaryButton('Riesgo patrimonial',risk?risk.score+' / 5 · '+riskLevels[risk.score-1]:'—','Escala simulada','go(7)')}
@@ -176,16 +197,16 @@ async function classify(i,el){
   const f=current().funds[i]
   el.disabled=true
   if(await persistDemo('class/'+f.isin,el.value)) render()
-  else{el.value=fundClass(f.isin);el.disabled=false}
+  else{el.value=fundClass(f);el.disabled=false}
 }
 function bookAllocation(){
   const {parts,total}=distributionFor(end)
-  const rows=current().funds.map((f,i)=>[escapeName(f.name),f.isin,
+  const rows=current().funds.map((f,i)=>[escapeName(f.name),f.isin+(!store['class/'+f.isin]&&fundClass(f)!=='pendiente'?' · Sugerida':''),
     `<select aria-label="Clase de ${escapeName(f.name)}" onchange="classify(${i},this)">${[['pendiente','Sin clasificar'],['fija','Renta fija'],['variable','Renta variable']].map(([key,title])=>
-       `<option value="${key}" ${fundClass(f.isin)===key?'selected':''}>${title}</option>`).join('')}</select>`,amount(f.value)])
+       `<option value="${key}" ${fundClass(f)===key?'selected':''}>${title}</option>`).join('')}</select>`,amount(f.value)])
   return `<div class="quick-charts"><section><h2>${netWorth(end)==null?'Importes conocidos':'Reparto financiero'}</h2>
     ${parts.map(p=>`<div class="row allocation">${classNameTag(p)}<b>${amount(p.amount)}</b></div>`).join('')}
-    <small>Los porcentajes se calculan sobre ${total?money(total):'los valores disponibles'}. La clasificación se guarda por ISIN para todos los meses.</small>
+    <small>Los porcentajes se calculan sobre ${total?money(total):'los valores disponibles'}. Revisa las clases sugeridas por el nombre del fondo. Tu selección tiene prioridad y se guarda por ISIN para todos los meses.</small>
     </section>${bookMix()}</div>`+table('Clasificar fondos',['Fondo','ISIN','Clase','Valor'],rows)+bookAlerts()
 }
 function bookRiskPage(){
@@ -219,7 +240,7 @@ function bookInvestments(){
   const headers=labels.map(([k,label])=>`<button onclick="sortFund('${k}')">${label}${fundOrder===k?fundDirection===1?' ↑':' ↓':''}</button>`)
   const rows=positions.map(f=>[`<button class="name" onclick="bookDetail(${f.i})">${escapeName(f.name)}${f.closed?' · Cerrado':''}</button><small>${f.isin}</small>`,
     f.units.replace('.',','),f.price?.replace('.',',')??'—',localDay(f.date),amount(f.value),f.weight==null?'—':pct(f.weight),change(f.profit),change(f.gain)])
-  return cards([['Valor invertido',amount(provisional(p)?p.partial:p.closing),investmentLabel(p)],['Capital neto',amount(p.capital),'Entradas menos salidas'],
+  return cards([['Valor invertido',amount(p.closing),investmentLabel(p)],['Capital neto',amount(p.capital),'Entradas menos salidas'],
     ['En tránsito',amount(p.transit),'Traspasos internos'],['Costes e impuestos',amount(p.charges),p.incompleteCosts?'Parcial · Faltan datos':'Declarados este mes']])+
     table('Mis fondos',headers,rows,`<label><input type="checkbox" ${showClosed?'checked':''} onchange="showClosed=this.checked;render()"> Incluir cerrados</label>`)+
     '<p class="footnote">Pulsa un fondo para ver su ficha. El beneficio por fondo incluye las entradas y salidas por traspaso. Los costes ya están reflejados en el neto.</p>'+bookAlerts()
@@ -251,7 +272,7 @@ function bookPlan(){
   const p=current(), available=hasCash(end)?Math.max(0,cash(end)-plan.reserva):null
   const {parts}=distributionFor(end)
   const total=netWorth(end)
-  const desvio=total&&parts.length===3?parts.map((x,i)=>{
+  const desvio=total&&!p.provisional&&parts.length===3?parts.map((x,i)=>{
     const meta=[plan.fija,plan.variable,plan.liquido][i]
     return {...x,meta,distancia:x.weight-meta,ajuste:x.amount-total*meta/100}
   }):null
@@ -268,15 +289,15 @@ function bookPerformance(){
   return cards([['Resultado mensual',change(p.profit),rateText(p.rate)+' · Simple'],
     ['Resultado del año',change(gain),'Desde '+monthLabel(year[0].month)],
     ['Beneficio acumulado',change(p.cumulative),'Capital neto · '+amount(p.capital)],
-    ['TIR personal',signedRate(tir.rate),tir.reason],
+    [personal?'TIR en MyInvestor':'TIR personal',signedRate(tir.rate),tir.reason],
     ['TWR acumulada',rateText(p.twr),escapeName(p.twrNote)]])+
     `<div class="two-col">${evolution()}${bookBars(list.slice(-12))}</div>`+
     cards([['Apertura',amount(p.opening),date(end)],['Entradas',amount(p.inflow),'Sin traspasos internos'],
-      ['Salidas',amount(p.outflow),'Incluye dividendos'],['Cierre',amount(p.closing),coverageLabel(p)]])+
+      ['Salidas',amount(p.outflow),'Incluye dividendos'],[periodState(p),amount(p.closing),coverageLabel(p)]])+
     `<details class="method"><summary>Cómo se calculan los resultados</summary>
     <p>Resultado mensual = cierre − apertura − entradas + salidas. Se divide entre apertura más entradas para el porcentaje simple. Los totales de varios meses enlazan estos porcentajes y son aproximados.</p>
     <p>La TWR mide el rendimiento de las inversiones al margen de las aportaciones y retiradas. Enlaza los periodos entre flujos netos al final del día. Exige valores liquidativos de todas las posiciones abiertas en esas fechas y un cierre común. Los traspasos internos mantienen el efectivo en tránsito.</p>
-    <p>La TIR usa fechas de ejecución y base 365. Cuenta compras y comisiones como desembolsos, ventas y dividendos netos como cobros y el valor final una sola vez. Excluye traspasos internos. Requiere 365 días de flujos y una solución única. Los huecos en precios dejan el resultado mensual sin calcular.</p></details>`+bookAlerts()
+    <p>La TIR usa fechas de ejecución y base 365. Cuenta compras y comisiones como desembolsos, ventas y dividendos netos como cobros y el valor final una sola vez. Los traspasos externos cuentan por su valor al entrar o salir de la cartera local. No incluye la rentabilidad anterior en otra entidad. Excluye traspasos internos. Requiere 365 días de flujos y una solución única. Los huecos en precios dejan el resultado mensual sin calcular.</p></details>`+bookAlerts()
 }
 function bookBars(list){
   const max=Math.max(1,...list.map(p=>Math.abs(p.profit||0)))
@@ -375,7 +396,7 @@ function bookChart(){
   function show(i){
     idx=Math.max(0,Math.min(list.length-1,i))
     tip.hidden=false
-    tip.innerHTML=monthLabel(list[idx].month)+'<br>'+(total?'Patrimonio':'Inversiones')+' · '+amount(series[0][idx])+
+    tip.innerHTML=monthLabel(list[idx].month)+(list[idx].provisional?' · '+periodState(list[idx]):'')+'<br>'+(total?'Patrimonio':'Inversiones')+' · '+amount(series[0][idx])+
       '<br>'+(total?'Invertido':'Capital neto')+' · '+amount(series[1][idx])
     tip.style.left=Math.max(0,Math.min(x(idx),plot.clientWidth-tip.offsetWidth))+'px'
   }
@@ -386,10 +407,11 @@ function bookChart(){
 function bookReport(){
   const p=current()
   const lines=[(personal?'Cartera privada':'Datos ficticios')+' · EUR · Ámbito local · Lote '+p.batch,
-    (p.closing==null?'Borrador':'Cierre')+' · '+coverageLabel(p),
+    periodState(p)+' · '+coverageLabel(p),
     'Apertura · '+amount(p.opening),'Entradas · '+amount(p.inflow),'Salidas · '+amount(p.outflow),
     'En tránsito · '+amount(p.transit),'Valor de inversiones · '+amount(p.closing),
     'Beneficio mensual · '+change(p.profit)+' · '+rateText(p.rate),'Beneficio acumulado · '+change(p.cumulative),
+    'TIR anualizada local · '+signedRate(bookTir().rate),
     'TWR acumulada · '+rateText(p.twr)+' · '+p.twrNote,
     'Compras / objetivo · '+amount(p.purchases)+' / '+amount(plan.mensual),
     'Saldo en cuentas · '+amount(liquid(end)),'Patrimonio total · '+amount(netWorth(end)),
@@ -408,7 +430,7 @@ function exportBook(format){
     ...p.funds.map(f=>[p.month,quote(f.name),f.units,f.date,f.price,f.value,f.profit,f.gain].join(';'))]
   const text=format==='csv'?csv.join('\r\n'):'# '+date(end)+'\n\n'+$('pre').textContent.replace(/[\\\x60*_[\]<>]/g,'\\$&').replaceAll('\n','  \n')
   const link=document.createElement('a')
-  link.download='Cierre-'+p.month+'-lote-'+p.batch+'.'+format
+  link.download=periodState(p)+'-'+p.month+'-lote-'+p.batch+'.'+format
   link.href=URL.createObjectURL(new Blob([text],{type:format==='csv'?'text/csv':'text/markdown'}))
   link.click()
   setTimeout(()=>URL.revokeObjectURL(link.href),1000)

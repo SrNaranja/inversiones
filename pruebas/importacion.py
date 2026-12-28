@@ -5,7 +5,8 @@ import unittest
 from pathlib import Path
 from entorno import servidor
 import importador
-from fondos import FISCAL
+from datetime import date
+from fondos import FISCAL, panel_history
 
 
 class Fondos(unittest.TestCase):
@@ -145,6 +146,34 @@ class Fondos(unittest.TestCase):
         self.assertEqual(a['periods'][0]['closing'],'1084.00')
         self.assertEqual(a['periods'][1]['transit'],'0.00')
         self.assertEqual(a['periods'][1]['cumulative'],'128.00')
+
+    def test_panel_provisional(self):
+        mov=self.files['mov'].replace('2024-02-05','2024-01-30').replace(';220;INT-DEMO',';219;INT-DEMO',1)
+        book=self.save({'mov':mov,'vl':self.files['vl']})
+        self.assertIsNone(book['periods'][1]['closing'])
+        a,b=book['panel']
+        self.assertEqual(a['transit'],'219.00')
+        self.assertEqual(b['transit'],'0.00')
+        self.assertEqual(b['closing'],'1238.00')
+        self.assertEqual(b['profit'],'45.00')
+        self.assertEqual(b['cumulative'],'128.00')
+        self.assertIsNone(b['twr'])
+        self.assertTrue(b['provisional'])
+        self.assertEqual(servidor.funds(self.db)['panel'],book['panel'])
+
+    def test_precios_anteriores(self):
+        book=self.save({'mov':self.files['mov'],'vl':'\n'.join([*self.vl[:2],self.vl[3]])})
+        def panel(day):
+            return panel_history(book['periods'],*[ [x['row'] for x in book['records'][key]]
+                                 for key in ('mov','vl')],today=day)[1]
+        estimate=panel(date(2024,2,29))
+        self.assertEqual(estimate['oldest'],'2024-01-31')
+        self.assertEqual(estimate['closing'],'1206.00')
+        self.assertEqual(estimate['profit'],'16.00')
+        self.assertNotIn('closing',panel(date(2024,3,1)))
+        self.assertNotIn('closing',panel(date(2024,2,21)))
+        self.assertIsNone(book['periods'][1]['closing'])
+        self.assertEqual(book['counts']['vl'],2)
 
     def test_ambitos(self):
         # Misma referencia en dos carteras sintéticas. La venta no puede cruzar saldos.

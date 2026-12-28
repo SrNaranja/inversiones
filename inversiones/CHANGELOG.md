@@ -1,3 +1,11 @@
+# 0.11.0-beta.6
+
+- Al abrir la cartera se selecciona el último mes con precios completos. El mes en curso puede mostrar una estimación con la fecha y la antigüedad del precio más antiguo.
+- Con traspasos emparejados de distinto importe se muestran gráficas, beneficios y rentabilidades provisionales. La diferencia puede afectar al resultado. Los avisos y los cierres originales se conservan.
+- La TIR en MyInvestor cuenta los traspasos externos por su valor de entrada o salida. Excluye la etapa anterior en otras entidades.
+- Sin saldo de cuentas, el patrimonio provisional muestra solo inversiones. Revisa las sugerencias por nombre en Patrimonio → Distribución. Las selecciones manuales tienen prioridad.
+- Desde beta 5, haz copia de seguridad y actualiza sin cambiar las opciones ni volver a importar.
+
 # 0.11.0-beta.5
 
 - La revisión de CSV agrupa los avisos y separa errores, advertencias y precios pendientes.

@@ -140,7 +140,13 @@ def diferencia(p,url):
     p.click('#confirm')
     p.click('#csv-saved .link')
     assert '470,00' in p.inner_text('.wealth')
-    assert 'Provisional' in p.inner_text('.wealth')
+    assert 'Patrimonio provisional' in p.inner_text('.wealth')
+    assert 'Provisional' in p.inner_text('#statusLine')
+    assert '20,00' in p.inner_text('.performance')
+    assert p.locator('.plot svg').count()
+    p.reload()
+    p.wait_for_selector('.dashboard')
+    assert '20,00' in p.inner_text('.performance')
     p.click('.alerts button')
     assert 'Diferencia pendiente -0,35 €' in p.inner_text('#content')
 
@@ -208,7 +214,12 @@ def tir_con_cobros(p):
         check(bookTir().rate===null,'sin precio')
         ledger.periods[0].closing='60'
         ledger.ops.push(row('2022-01-01','TRASPASO_ENTRADA',40,'EXT-1'))
-        check(bookTir().rate===null,'historial incompleto')
+        check(near(bookTir().rate,tirPersonal([[Date.UTC(2021,11,31),100],[Date.UTC(2022,0,1),40],
+          [Date.UTC(2022,11,31),-10],[Date.UTC(2023,11,31),-50]],Date.UTC(2023,11,31),60)),'entrada externa')
+        ledger.ops.push(row('2022-01-01','TRASPASO_SALIDA',40,'EXT-2'))
+        check(near(bookTir().rate,.1),'salida externa')
+        check(inferredClass('Fondo Equity')==='variable'&&inferredClass('Crédit Short EUR')==='fija','clases')
+        check(inferredClass('Mixto Equity')==='pendiente'&&inferredClass('Desconocido')==='pendiente','ambiguos')
       }finally{ledger=previous;end=original}
     }""")
 

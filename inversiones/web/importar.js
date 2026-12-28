@@ -311,7 +311,7 @@ async function startImports(){
         book=await request({...pending,confirm:draft.token,reviewed})
         const imported=pending.monthly?{count:draft.changes.filter(x=>x.status==='new'&&x.source==='mov').length,prices:draft.changes.filter(x=>x.source!=='mov'&&x.status!=='duplicate').length,
           month:sourceDate(draft.changes[0].row).slice(0,7)}:null
-        const target=imported?.month||draft.changed.at(-1)
+        const target=imported?.month||(pending.files?.mov&&!pending.monthly?null:draft.changed.at(-1))
         setBook(book,target)
         draw(true,imported)
         if(imported&&book.periods.some(p=>p.month===imported.month)){

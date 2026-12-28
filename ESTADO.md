@@ -1,3 +1,9 @@
+# Inversiones · 0.11.0-beta.6
+
+- Vista provisional calculada al leer, sin cambios de esquema, precios guardados ni opciones. Se admiten diferencias entre ramas emparejadas. Siguen bloqueando las ramas sin pareja. La TWR conserva sus requisitos originales.
+- La apertura prioriza meses valorados. Solo el último mes, si está en curso, puede usar VL anteriores como estimación. La TIR se limita al ámbito local. El resumen distingue los saldos ausentes y la clasificación sugerida de cada fondo.
+- Pruebas con datos ficticios en Cloud y Supervisor simulado. Pendiente de comprobación en HAOS físico.
+
 # Inversiones · 0.11.0-beta.5
 
 - Traspasos con importes distintos. El aviso detalla fechas, netos y diferencia (entrada menos salida). Con precios completos se muestra el valor provisional en la revisión, el resumen y las inversiones. Los cierres y resultados de cartera siguen pendientes hasta justificar la diferencia. Los avisos ya guardados se detallan al recalcular el histórico. Pruebas ficticias de portabilidad, importación, libro e importar_web superadas.
