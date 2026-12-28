@@ -1,5 +1,6 @@
-# Inversiones · 0.11.0-beta.7.1
+# Inversiones · 0.11.0-beta.8
 
+- Se renumera la beta 7.1 para que Home Assistant detecte la actualización desde la beta 7.
 - Se admite una única redirección HTTPS a la ficha de Finect del mismo ISIN. Se conserva el último precio cuando falla la consulta. Sin migración. Pendiente verificar en HAOS físico.
 - Pruebas en Cloud superadas con HA simulado, redirecciones restringidas y fallo total por tiempo de espera.
 

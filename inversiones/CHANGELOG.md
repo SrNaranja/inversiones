@@ -1,5 +1,6 @@
-# 0.11.0-beta.7.1
+# 0.11.0-beta.8
 
+- Se renumera la beta 7.1 para que Home Assistant detecte la actualización desde la beta 7.
 - Se corrige la consulta de precios cuando Finect redirige a la ficha del fondo. Se muestran los motivos de fallo y un aviso rojo si falla toda la consulta. No hace falta reimportar movimientos.
 
 # 0.11.0-beta.7
