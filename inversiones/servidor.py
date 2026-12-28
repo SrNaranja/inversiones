@@ -11,7 +11,7 @@ import importador
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from urllib.request import build_opener, HTTPRedirectHandler, Request
-from urllib.error import URLError
+from urllib.error import HTTPError
 from http.client import HTTPException
 from fondos import current_view, number
 from fondos import valid_isin
@@ -159,9 +159,15 @@ def state(path, update=None, *, private=False):
         return {'revision':revision+1}
 
 
-class NoRedirect(HTTPRedirectHandler):
-    def redirect_request(self,*args):
-        return None
+class FinectRedirect(HTTPRedirectHandler):
+    """Solo de la URL corta a la ficha HTTPS del mismo ISIN, una vez."""
+    def redirect_request(self,req,fp,code,msg,headers,newurl):
+        prefix='https://www.finect.com/fondos-inversion/'
+        isin=req.full_url.removeprefix(prefix)
+        if (req.full_url!=prefix+isin or not valid_isin(isin)
+                or not re.fullmatch(re.escape(req.full_url)+r'-[A-Za-z0-9_-]+',newurl)):
+            return None
+        return super().redirect_request(req,fp,code,msg,headers,newurl)
 
 
 def finect_quote(isin):
@@ -169,7 +175,7 @@ def finect_quote(isin):
         raise ValueError()
     request=Request('https://www.finect.com/fondos-inversion/'+isin,
                     headers={'Accept':'text/html','User-Agent':'Inversiones-HA/0.11'})
-    with build_opener(NoRedirect).open(request,timeout=6) as response:
+    with build_opener(FinectRedirect).open(request,timeout=6) as response:
         page=response.read(2500000).decode('utf8')
     # Comprobar la ficha, el importe y la divisa por separado de la fecha.
     return parse_finect(page,isin)
@@ -190,9 +196,18 @@ def parse_finect(page,isin):
 
 def fetch_quote(code):
     try:
-        return finect_quote(code)
-    except (OSError,URLError,HTTPException,ValueError):
-        return None
+        return finect_quote(code),None
+    except HTTPError as exc:
+        exc.close()
+        if 300<=exc.code<400:
+            return None,'Redirección rechazada'
+        return None,f'Finect respondió con HTTP {exc.code}'
+    except (OSError,HTTPException) as exc:
+        if isinstance(getattr(exc,'reason',exc),TimeoutError):
+            return None,'Tiempo de espera agotado'
+        return None,'No se pudo conectar con Finect'
+    except ValueError:
+        return None,'Ficha de Finect no válida o formato desconocido'
 
 
 def remember(conn,key,data):
@@ -261,17 +276,20 @@ def funds(path, data=None, *, private=False):
             if action=='seal':
                 return seal_month(conn,dashboard(conn,book),data)
             saved=0
-            for q in received:
+            failures={}
+            for isin,(q,reason) in zip(codes,received):
                 if not q:
+                    failures[isin]=reason
                     continue
                 key='quote/'+q['isin']+'/'+q['fecha_vl'][:7]
                 old=conn.execute('SELECT body FROM settings WHERE key=?',(key,)).fetchone()
                 if old and json.loads(old[0])['fecha_vl']>q['fecha_vl']:
+                    failures[isin]='Precio anterior al guardado'
                     continue
                 if not old or json.loads(old[0])!=q:
                     remember(conn,key,q)
                 saved+=1
-            book['refreshed']=dict(received=saved,total=len(codes))
+            book['refreshed']=dict(received=saved,total=len(codes),failures=failures)
             if data.get('month'):
                 cached=conn.execute("SELECT body FROM settings WHERE key LIKE ?",('quote/%/'+data['month'],))
                 book['candidates']=[q for q in (json.loads(r[0]) for r in cached)

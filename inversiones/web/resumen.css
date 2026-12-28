@@ -207,3 +207,5 @@ body[data-view=informes] .primary{margin:5px 0}
 .valuation{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:13px;color:#62626c;margin:0 0 14px}
 .valuation button,#fetch-month{color:var(--wine);font-weight:bold;padding:8px 12px}
 .quote-list{font-size:13px;line-height:1.55;padding-left:18px;max-height:34vh;overflow:auto;overflow-wrap:anywhere}
+dialog [role=status]{white-space:pre-line;overflow-wrap:anywhere}
+dialog [role=status].negative{color:#ae3243}

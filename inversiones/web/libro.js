@@ -513,6 +513,7 @@ function reviewValuation(refresh){
     const notice=dialog.querySelector('[role=status]')
     const query=!ready
     action.disabled=true
+    notice.className=''
     notice.textContent=query?'Consultando precios…':'Guardando cierre…'
     try{
       const payload={revision:ledger.revision,action:query?'quotes':'seal'}
@@ -522,10 +523,14 @@ function reviewValuation(refresh){
       if(!res.ok) throw Error()
       const book=await res.json()
       if(!dialog.open||!dialog.contains(action)||current()!==p) return
+      const {received,total,failures={}}=book.refreshed||{}
+      const problems=Object.entries(failures).map(([isin,reason])=>[active.find(f=>f.isin===isin)?.name||isin,reason])
+      const details=problems.length===total&&new Set(Object.values(failures)).size===1?problems[0][1]:problems.map(([name,reason])=>name+' · '+reason).join('\n')
+      if(query&&received===0) notice.className='negative'
       if(query&&!refresh){
         const rows=book.candidates.filter(q=>p.missing.includes(q.isin)&&p.moves.every(r=>r.isin!==q.isin||r.fecha_operacion<=q.fecha_vl))
         if(!rows.length){
-          notice.textContent='Sin precios válidos para este mes. Importa los VL de cierre en Importar CSV → Opciones avanzadas → Precios.'
+          notice.textContent='Sin precios válidos para este mes. Importa los VL de cierre en Importar CSV → Opciones avanzadas → Precios.'+(details?'\n'+details:'')
           return
         }
         proposedPrices=['fecha_vl;isin;precio;divisa;tipo;fuente',...rows.map(q=>[q.fecha_vl,q.isin,q.precio,'EUR','VL','Finect'].join(';'))].join('\n')
@@ -536,12 +541,12 @@ function reviewValuation(refresh){
       setBook(book,p.month)
       render()
       if(!refresh){dialog.close();return}
-      const {received,total}=book.refreshed
-      notice.textContent=received+' de '+total+' respuestas válidas. Se conserva el último precio conocido de cada fondo.'
+      notice.textContent=received+' de '+total+' respuestas válidas. Se conserva el último precio conocido de cada fondo.'+(details?'\n'+details:'')
       dialog.querySelector('ul').innerHTML=listPrices(current().funds.filter(f=>!f.closed))
       action.hidden=true
       $('#dismiss').textContent='Volver'
     }catch{
+      notice.className='negative'
       notice.textContent='No se ha podido confirmar la operación. Recarga para comprobar los datos.'
     }finally{action.disabled=false}
   }

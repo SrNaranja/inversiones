@@ -1,3 +1,7 @@
+# 0.11.0-beta.7.1
+
+- Se corrige la consulta de precios cuando Finect redirige a la ficha del fondo. Se muestran los motivos de fallo y un aviso rojo si falla toda la consulta. No hace falta reimportar movimientos.
+
 # 0.11.0-beta.7
 
 - Actual separa las últimas participaciones, los precios y los saldos conocidos de los meses históricos. La gráfica distingue el tramo provisional.

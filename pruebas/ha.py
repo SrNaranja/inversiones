@@ -100,6 +100,15 @@ def private_import(page,base):
         page.wait_for_selector('text=2 de 2 respuestas')
         page.click('#dismiss')
     assert '840,00' in page.inner_text('.wealth')
+    with patch.object(servidor,'finect_quote',side_effect=TimeoutError):
+        page.click('.valuation button')
+        page.click('#apply-valuation')
+        page.wait_for_selector('text=0 de 2 respuestas')
+        notice=page.locator('dialog[open] [role=status]')
+        assert 'Tiempo de espera agotado' in notice.inner_text()
+        assert notice.evaluate('el=>getComputedStyle(el).color')=='rgb(174, 50, 67)'
+        page.click('#dismiss')
+    assert '840,00' in page.inner_text('.wealth')
     page.select_option('.date select','0')
     page.click('.valuation button')
     with patch.object(servidor,'finect_quote',side_effect=mock_price):
@@ -246,6 +255,16 @@ def private_history(folder):
 
 def quote_format():
     code='ZZTEST000012'
+    url='https://www.finect.com/fondos-inversion/'+code
+    redirect=servidor.FinectRedirect().redirect_request
+    def follow(src,target):
+        return redirect(servidor.Request(src),None,301,'Moved',{},target)
+    legit=url+'-Fondo_1'
+    assert follow(url,legit).full_url==legit
+    assert follow(legit,legit+'-extra') is None
+    for bad in [legit.replace('https:','http:'),legit.replace('www.finect.com','www.finect.com.example.org'),
+                legit.replace(code,'ZZTEST000020'),legit+'?a=2',legit+'/extra']:
+        assert follow(url,bad) is None
     page='<title>'+code+' - Fondo</title>"offers":{"@type":"Offer","price":"10.1234","priceCurrency":"EUR"},"lastQuote":{"datetime":"2024-03-28T00:00:00.000Z","price":10.1234,"change":1}'
     assert servidor.parse_finect(page,code)['precio']=='10.1234'
     for old,new in [(code,'ZZTEST000020'),('2024-03','2099-03'),('EUR','USD'),('lastQuote','other'),('10.1234','9')]:

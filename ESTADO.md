@@ -1,3 +1,8 @@
+# Inversiones · 0.11.0-beta.7.1
+
+- Se admite una única redirección HTTPS a la ficha de Finect del mismo ISIN. Se conserva el último precio cuando falla la consulta. Sin migración. Pendiente verificar en HAOS físico.
+- Pruebas en Cloud superadas con HA simulado, redirecciones restringidas y fallo total por tiempo de espera.
+
 # Inversiones · 0.11.0-beta.7
 
 - Actual por defecto en la cartera privada. Consulta manual de precios por ISIN a Finect, separada del histórico. Usa las rutas existentes y las tablas settings y revisions sin migración. La demo conserva su comportamiento aislado.
