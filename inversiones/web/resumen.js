@@ -1,15 +1,60 @@
 const connected=document.documentElement.dataset.store==='sqlite'
-const tour=connected&&new URLSearchParams(location.search).get('ejemplo')==='3'
+const demoKey='inversiones.modoDemo'
+function demoActive(){
+  try{return sessionStorage.getItem(demoKey)==='3'}
+  catch{return false}
+}
+const tour=connected&&(demoActive()||new URLSearchParams(location.search).get('ejemplo')==='3')
+
+function switchMode(showDemo,route='resumen'){
+  const url=new URL(location.href)
+  if(showDemo) url.searchParams.set('ejemplo','3')
+  else url.searchParams.delete('ejemplo')
+  url.hash=route
+  document.body.hidden=true
+  try{
+    if(showDemo) sessionStorage.setItem(demoKey,'3')
+    else sessionStorage.removeItem(demoKey)
+  }catch{} // El parámetro mantiene la demo si se bloquea el almacenamiento.
+  history.replaceState(null,'',url)
+  location.reload()
+}
+
+function exitDemo(route){
+  const dialog=$('dialog')
+  dialog.innerHTML=`<h2 id="detailTitle">¿Mostrar mis datos guardados?</h2>
+    <p>Al salir de la demo se mostrarán tus cifras y se descartarán los cambios de prueba.</p>
+    <div class="row"><button autofocus>Cancelar</button><button class="primary">Mostrar mis datos</button></div>`
+  dialog.querySelector('button').onclick=()=>dialog.close()
+  dialog.querySelector('.primary').onclick=()=>switchMode(false,route)
+  dialog.showModal()
+}
+
+function modeControls(){
+  $('.demo').innerHTML=tour
+    ? '<b>Demo · 3 años</b><button id="mode">Salir de demo</button>'
+    : '<button id="mode">Ver demo</button><button id="import-now" class="primary" onclick="go(12)">Importar CSV</button>'
+  $('#mode').onclick=()=>tour?exitDemo('resumen'):switchMode(true)
+  if(tour){
+    try{sessionStorage.setItem(demoKey,'3')}catch{}
+  }
+  // Evitar que Atrás restaure una cartera visible durante la demostración.
+  window.addEventListener('pagehide',()=>{document.body.hidden=true})
+  window.addEventListener('pageshow',event=>{
+    if(event.persisted && !tour && demoActive()) location.reload()
+    else document.body.hidden=false
+  })
+}
 const sessionKey='inversiones.ajustes.demo.v2'
 let loadedDemo=false,store={},plan={...planDemo}
 const storeLabel=tour?'Prueba temporal. Los cambios se descartan al recargar.':connected?'Cambios guardados en SQLite.':'Cambios temporales en esta pestaña.'
 async function loadDemo(){
   try{
+    if(connected) modeControls()
     if(tour){
       const res=await fetch('api/ejemplo',{cache:'no-store'})
       if(!res.ok) throw new Error()
       setBook(await res.json())
-      $('.demo').innerHTML='<a href="./#resumen">Salir de la prueba →</a>'
     }else if(connected){
       const res=await fetch('api/demo',{cache:'no-store'})
       if(!res.ok) throw new Error()

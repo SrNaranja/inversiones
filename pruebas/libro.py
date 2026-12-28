@@ -150,7 +150,8 @@ def incomplete(p,url):
     p.click('#account-form .primary')
     p.wait_for_selector('text=Saldo guardado para')
     p.evaluate('go(12)')
-    p.click('a[href="./#importar"]')
+    p.click('#exit-import')
+    p.click('dialog .primary')
     p.wait_for_selector('#undo')
     assert p.request.get(url+'api/fondos').json()['counts']['mov']==4
     assert not p.request.get(url+'api/demo').json()

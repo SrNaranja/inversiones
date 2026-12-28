@@ -1,11 +1,15 @@
 // Esta pantalla nunca modifica las series simuladas del panel.
 function importPage(){
-  if(tour) return '<section><h2>Ejemplo temporal de tres años</h2><p>El histórico guardado está separado de esta prueba.</p><a class="link" href="./#importar">Salir del ejemplo e importar un CSV →</a></section>'
+  if(tour) return '<section><h2>Ejemplo temporal de tres años</h2><p>El histórico guardado está separado de esta prueba.</p><button class="link" id="exit-import">Salir del ejemplo e importar un CSV →</button></section>'
   return connected ? '<div id="imports" aria-busy="true">Leyendo los lotes…</div>'
     : '<section>Para importar ejemplos abre la aplicación con el servidor Python y SQLite.</section>'
 }
 
 async function startImports(){
+  if(tour){
+    $('#exit-import').onclick=()=>exitDemo('importar')
+    return
+  }
   const root=$('#imports')
   if(!root) return
   const find=s=>root.querySelector(s)
@@ -50,7 +54,7 @@ async function startImports(){
         <ol><li>Pide el CSV a Dot o a tu hilo de finanzas.</li><li>Abre el archivo aquí para ver las operaciones.</li><li>Confirma los datos nuevos.</li></ol>
         <a href="Instrucciones-Dot.txt" download>Instrucciones comunes ↓</a>
         <a href="${dotFile}" download>Ejemplo de CSV ↓</a>
-        ${!book.counts.mov&&!book.counts.vl&&!book.counts.fiscal?'<div><button class="link" id="long-example">Probar 3 años con precios y cuentas →</button></div>':'<div><a href="?ejemplo=3#resumen">Explorar tres años sin guardar →</a></div>'}
+        ${!book.counts.mov&&!book.counts.vl&&!book.counts.fiscal?'<div><button class="link" id="long-example">Probar 3 años con precios y cuentas →</button></div>':'<div><button class="link" onclick="switchMode(true)">Explorar tres años sin guardar →</button></div>'}
       </aside>
     </div>
     <p class="dot-privacy"><b>Solo datos ficticios.</b> Usa el ejemplo con identificadores XX. Al confirmar, el panel mostrará el histórico importado con sus propios saldos.</p>`

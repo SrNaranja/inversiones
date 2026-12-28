@@ -1,4 +1,11 @@
-# Inversiones · 0.11.0-beta.1 local
+# Inversiones · 0.11.0-beta.2
+
+- Beta 1 instalada en HAOS según el usuario. Marzo ficticio conservado tras dos reinicios de HA. Dos cuentas guardadas después.
+- Beta 2 añade acceso directo a Importar CSV y presentación temporal en cabecera. Recupera el histórico al confirmar la salida. Sin cambios en gráficos, esquema ni cálculo.
+- Cloud. Pasan portabilidad, mensual, libro y ha. Chromium solo solicita el ejemplo durante la demo. Imágenes amd64 y arm64 construidas. En amd64, sobre el mismo volumen de Docker, la beta 1 y dos ejecuciones de la beta 2 conservan cuatro movimientos, 470 € invertidos y 1.500 € en cuentas.
+- Pendiente comprobar actualización y restauración en HAOS con datos ficticios antes de valorar datos reales.
+
+# Inversiones · 0.11.0-beta.1
 
 - Aplicación HAOS en `inversiones/` con arranque Docker, Ingress para un usuario y SQLite en `/data/inversiones.sqlite3`. Las rutas anteriores enlazan al mismo código. Ver [guía](inversiones/DOCS.md).
 - Cloud con datos ficticios. Pasan portabilidad, datos, libro y ha. Dos prefijos simulados en Chromium, acceso, migración simulada 4 a 5, reinicios y recuperación en otra carpeta. YAML leído y contenido Docker comprobado.

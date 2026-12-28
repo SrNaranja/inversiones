@@ -11,6 +11,14 @@ Solo para ensayos con datos ficticios. El primer arranque crea una base vacía. 
 
 El servidor solo admite en modo HA solicitudes de Supervisor desde 172.30.32.2 con una única cabecera X-Remote-User-Id coincidente. Ingress elimina el prefijo variable. El puerto 8099 queda dentro de la red de aplicaciones. Si falla el acceso, comprueba el identificador y la compatibilidad de Supervisor con esa cabecera. Mantén las restricciones.
 
+## Mostrar la aplicación
+
+Pulsa **Ver demo** en la cabecera y comprueba que aparece **Demo · 3 años** antes de compartir pantalla. El ejemplo funciona en memoria. Al recargar se descartan sus cambios. Para volver, pulsa **Salir de demo** y confirma **Mostrar mis datos** cuando hayas dejado de compartir.
+
+El modo de presentación se aplica a la pestaña actual. Otras pestañas o dispositivos pueden mostrar el histórico guardado. Cualquier persona que controle la sesión puede salir de la demo. Sigue usando solo datos ficticios en esta beta.
+
+**Importar CSV** abre directamente el importador en la vista habitual. Para enseñar la aplicación basta con **Ver demo**.
+
 ## Actualizar y recuperar
 
 Conserva el origen, la rama y el identificador de aplicación `inversiones`. Antes de actualizar, detén la aplicación y crea una copia de Home Assistant que incluya la aplicación y sus datos. Conserva también la versión compatible. Actualiza desde Home Assistant y comprueba el cierre y los permisos tras el reinicio. El esquema SQLite sigue en la versión 5. Las migraciones desde versiones anteriores generan una copia local previa.
