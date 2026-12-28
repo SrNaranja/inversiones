@@ -1,3 +1,9 @@
+# Inversiones · 0.11.0-beta.9
+
+- Coste medio ponderado por cartera e ISIN en el histórico y Actual. Las salidas retiran el coste proporcional. Ventas y traspasos se muestran por separado. Sin cambios en capital neto, TIR, TWR, fiscalidad ni almacenamiento.
+- Guía de indicadores en Resumen, Inversiones y Rentabilidad. Las posiciones abiertas excluyen el dinero en tránsito.
+- En Cloud pasan portabilidad, libro y ha con datos ficticios. Pendiente comprobar la versión en HAOS físico.
+
 # Inversiones · 0.11.0-beta.8
 
 - Se renumera la beta 7.1 para que Home Assistant detecte la actualización desde la beta 7.

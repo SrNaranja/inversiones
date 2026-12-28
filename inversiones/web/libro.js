@@ -191,6 +191,30 @@ function wealthStrip(){
     ${summaryButton(dot(2)+' Líquido en cuentas',amount(liquid(end)),latestBalance(end)?'Último saldo · '+monthLabel(latestBalance(end).slice(9)):hasCash(end)?'Ver saldos':'Introducir saldo →','go(8)')}
   </section>`
 }
+function kpiGuide(){
+  return `<details class="method kpi-guide"><summary>Guía de indicadores · Cómo interpretar mis cifras</summary>
+    <details open><summary>¿Qué tengo hoy y cuánto he ganado?</summary>
+    <p><b>Patrimonio total</b> suma inversiones y saldos de cuentas. Si falta el saldo, solo se muestra la parte conocida. <b>Actual</b> combina las participaciones importadas con el último precio disponible de cada fondo. Comprueba las fechas antes de comparar con tu banco.</p>
+    <p><b>Capital neto</b> suma compras, comisiones independientes y entradas externas, y resta ventas, dividendos y salidas externas. Un traspaso entre tus fondos no cambia este capital. El dinero en tránsito cuenta una sola vez en inversiones.</p>
+    <p><b>Beneficio acumulado</b> es el valor de las inversiones menos el capital neto desde el primer movimiento disponible. Incluye fondos cerrados. Si importaste fondos desde otra entidad, el cálculo empieza con su valor de entrada.</p>
+    <p><b>Ejemplo.</b> Compras 100 participaciones a 10 € y vendes 50 a 15 €. A 20 € por participación, conservas 1.000 € con un coste de 500 €. Tienes 500 € de plusvalía latente y ganaste 250 € en la venta. El beneficio histórico es 750 €.</p></details>
+    <details><summary>Inversiones · Coste medio, plusvalía y traspasos</summary>
+    <p><b>Valor de mercado</b> multiplica participaciones por valor liquidativo (VL). El peso indica qué porcentaje de las inversiones representa el fondo. El valor de las posiciones abiertas excluye el efectivo en tránsito.</p>
+    <p><b>Capital invertido</b> es el coste de las participaciones que conservas. Cada compra o traspaso recibido añade su importe neto. El coste medio divide ese coste entre las unidades. Cada salida retira las unidades a su coste medio en esa cartera. Si coinciden en fecha, se procesan primero las entradas.</p>
+    <p><b>Plusvalía latente</b> resta ese coste al valor de mercado. Su porcentaje divide la diferencia entre el coste. Para comparar con MyInvestor, utiliza el mismo VL y la misma fecha. Los totales se redondean al final.</p>
+    <p><b>Ventas y traspasos</b> muestran el importe neto que salió del fondo menos el coste retirado. El traspaso puede generar un resultado en el fondo de origen sin generar un cobro ni una ganancia fiscal inmediata. El coste fiscal puede proceder de compras anteriores.</p>
+    <p>El histórico también recoge dividendos y comisiones independientes. Los costes incluidos en el neto ya están descontados. Diferencias pendientes entre ramas de traspasos pueden impedir que el desglose cuadre con el total.</p></details>
+    <details><summary>Rentabilidad · Mes, año, TIR, TWR y comparativas</summary>
+    <p>Resultado mensual = cierre − apertura − entradas + salidas. Se divide entre apertura más entradas para el porcentaje simple. Los totales de varios meses enlazan estos porcentajes y son aproximados.</p>
+    <p>La TWR mide el rendimiento de las inversiones al margen de las aportaciones y retiradas. Enlaza los periodos entre flujos netos al final del día. Exige valores liquidativos de todas las posiciones abiertas en esas fechas y un cierre común. Los traspasos internos mantienen el efectivo en tránsito.</p>
+    <p>La TIR usa fechas de ejecución y base 365. Cuenta compras y comisiones como desembolsos, ventas y dividendos netos como cobros y el valor final una sola vez. Los traspasos externos cuentan por su valor al entrar o salir de la cartera local. No incluye la rentabilidad anterior en otra entidad. Excluye traspasos internos. Requiere 365 días de flujos y una solución única. Los huecos en precios dejan el resultado mensual sin calcular.</p>
+    <p><b>Resultado del año</b> suma los resultados mensuales disponibles desde enero o desde el inicio del histórico. <b>12 meses</b> enlaza las últimas doce tasas mensuales, incluido el mes seleccionado. En Actual puede estar incompleto.</p>
+    <p><b>Comparativa.</b> La rentabilidad acumulada muestra el cambio de todo el periodo común. La anualizada lo expresa como una tasa anual equivalente con capitalización. Los índices simulados son ejemplos. Un guion indica que falta información o que el cálculo no procede.</p></details>
+    <details><summary>Patrimonio y planificación · Riesgo, cobertura y objetivos</summary>
+    <p><b>Distribución</b> reparte el total conocido entre renta fija, variable, líquido y fondos pendientes de clasificar. <b>Riesgo</b> simula una caída del 5 % en renta fija y del 25 % en variable. La nota sube de 1 a 5 al superar pérdidas del 5, 10, 15 y 20 % del total considerado. Es un escenario hipotético.</p>
+    <p><b>Cobertura</b> divide el líquido disponible tras reservar el mínimo por los gastos mensuales. <b>Compras del mes</b> excluye traspasos. El cumplimiento divide esas compras por el objetivo mensual. La desviación compara el peso actual con el objetivo de cada categoría.</p></details>
+  </details>`
+}
 function bookHome(){
   const tir=bookTir()
   const p=current(), risk=bookRisk(end,true)
@@ -198,7 +222,7 @@ function bookHome(){
   const cover=hasCash(end)&&plan.gastos?numberES(Math.max(0,cash(end)-plan.reserva)/plan.gastos)+' meses':'—'
   return `<div class="dashboard">${wealthStrip()}
     <section class="quick performance">
-    ${summaryButton('Beneficio acumulado',change(p.cumulative),'Desde el inicio','go(10)',tone(p.cumulative))}
+    ${summaryButton('Beneficio acumulado',change(p.cumulative),'Capital neto · '+amount(p.capital),'go(10)',tone(p.cumulative))}
     ${summaryButton('Resultado mensual',change(p.profit),rateText(p.rate)+' · Simple','go(10)',tone(p.profit))}
     ${summaryButton('Rentabilidad · 12 meses',signedRate(year),'Simple enlazada','go(10)',tone(year))}
     ${summaryButton(personal?'TIR en MyInvestor':'TIR personal',signedRate(tir.rate),tir.reason,'go(10)')}
@@ -207,7 +231,7 @@ function bookHome(){
     ${summaryButton('Riesgo patrimonial',risk?risk.score+' / 5 · '+riskLevels[risk.score-1]:'—','Escala simulada','go(7)')}
     ${summaryButton('Cobertura',cover,'Objetivo · '+plan.meses+' meses','go(9)')}
     ${summaryButton('Compras del mes',amount(p.purchases),'Objetivo · '+money(plan.mensual),'go(9)')}
-    </section>${bookAlerts()}</div>`
+    </section>${bookAlerts()}</div>`+kpiGuide()
 }
 function bookAccounts(){
   const records=accountsAt(end)
@@ -263,7 +287,7 @@ function sortFund(k){
 }
 function bookInvestments(){
   const p=current()
-  const labels=[['name','Fondo'],['units','Unidades'],['price','VL (€)'],['date','Fecha VL'],['value','Valor'],['weight','Peso'],['profit','Mes'],['gain','Acumulado']]
+  const labels=[['name','Fondo'],['units','Unidades'],['price','VL (€)'],['date','Fecha VL'],['value','Valor'],['weight','Peso'],['latent','Plusvalía latente'],['latentRate','Rentabilidad'],['invested','Capital invertido'],['average','Coste medio'],['profit','Mes'],['gain','Histórico']]
   const positions=p.funds.map((f,i)=>({...f,i,weight:+p.closing?f.value*100/p.closing:null})).filter(f=>!f.closed||showClosed)
   positions.sort((a,b)=>{
     const x=a[fundOrder],y=b[fundOrder]
@@ -272,16 +296,19 @@ function bookInvestments(){
   })
   const headers=labels.map(([k,label])=>`<button onclick="sortFund('${k}')">${label}${fundOrder===k?fundDirection===1?' ↑':' ↓':''}</button>`)
   const rows=positions.map(f=>[`<button class="name" onclick="bookDetail(${f.i})">${escapeName(f.name)}${f.closed?' · Cerrado':''}</button><small>${f.isin}</small>`,
-    f.units.replace('.',','),f.price?.replace('.',',')??'—',localDay(f.date),amount(f.value),f.weight==null?'—':pct(f.weight),change(f.profit),change(f.gain)])
-  return cards([['Valor invertido',amount(p.closing),investmentLabel(p)],['Capital neto',amount(p.capital),'Entradas menos salidas'],
-    ['En tránsito',amount(p.transit),'Traspasos internos'],['Costes e impuestos',amount(p.charges),p.incompleteCosts?'Parcial · Faltan datos':'Declarados este mes']])+
+    f.units.replace('.',','),f.price?.replace('.',',')??'—',localDay(f.date),amount(f.value),f.weight==null?'—':pct(f.weight),change(f.latent),rateText(f.latentRate),amount(f.invested),amount(f.average),change(f.profit),change(f.gain)])
+  return cards([['Valor de mercado',amount(p.market),'Posiciones abiertas'],['Capital invertido',amount(p.invested),'Coste de las posiciones abiertas'],
+    ['Plusvalía latente',change(p.latent),'Valor menos coste'],['Rentabilidad',rateText(p.latentRate),'Sobre el capital invertido']])+
+    kpiGuide()+
     table('Mis fondos',headers,rows,`<label><input type="checkbox" ${showClosed?'checked':''} onchange="showClosed=this.checked;render()"> Incluir cerrados</label>`)+
-    '<p class="footnote">Pulsa un fondo para ver su ficha. El beneficio por fondo incluye las entradas y salidas por traspaso. Los costes ya están reflejados en el neto.</p>'+bookAlerts()
+    `<p class="footnote">Pulsa un fondo para ver su ficha. En tránsito · ${amount(p.transit)} · Costes e impuestos del mes · ${amount(p.charges)}${p.incompleteCosts?' (parcial)':''}</p>`+bookAlerts()
 }
 function bookDetail(i){
   const f=current().funds[i], dialog=$('dialog')
   const rows=[['Participaciones',f.units.replace('.',',')],['Valor liquidativo',f.price?f.price.replace('.',',')+' €':'—'],
-    ['Fecha y fuente',localDay(f.date)+' · '+escapeName(f.source||'—')],['Capital neto',amount(f.net)],
+    ['Fecha y fuente',localDay(f.date)+' · '+escapeName(f.source||'—')],['Coste medio',amount(f.average)],
+    ['Capital invertido',amount(f.invested)],['Plusvalía latente',change(f.latent)],['Rentabilidad latente',rateText(f.latentRate)],
+    ['Resultado de ventas',change(f.sales)],['Resultado de traspasos de salida',change(f.transfers)],['Capital neto del fondo',amount(f.net)],
     ['Resultado mensual',change(f.profit)],['Rentabilidad simple del mes',rateText(f.rate)],['Beneficio acumulado',change(f.gain)]]
   dialog.innerHTML=`<div class="row"><h2 id="detailTitle">${escapeName(f.name)}</h2><button aria-label="Cerrar" onclick="this.closest('dialog').close()">✕</button></div>
     <small>${f.isin} · ${date(end)}</small><div class="big">${amount(f.value)}</div>
@@ -327,10 +354,9 @@ function bookPerformance(){
     `<div class="two-col">${evolution()}${bookBars(list.slice(-12))}</div>`+
     cards([['Apertura',amount(p.opening),date(end)],['Entradas',amount(p.inflow),'Sin traspasos internos'],
       ['Salidas',amount(p.outflow),'Incluye dividendos'],[periodState(p),amount(p.closing),coverageLabel(p)]])+
-    `<details class="method"><summary>Cómo se calculan los resultados</summary>
-    <p>Resultado mensual = cierre − apertura − entradas + salidas. Se divide entre apertura más entradas para el porcentaje simple. Los totales de varios meses enlazan estos porcentajes y son aproximados.</p>
-    <p>La TWR mide el rendimiento de las inversiones al margen de las aportaciones y retiradas. Enlaza los periodos entre flujos netos al final del día. Exige valores liquidativos de todas las posiciones abiertas en esas fechas y un cierre común. Los traspasos internos mantienen el efectivo en tránsito.</p>
-    <p>La TIR usa fechas de ejecución y base 365. Cuenta compras y comisiones como desembolsos, ventas y dividendos netos como cobros y el valor final una sola vez. Los traspasos externos cuentan por su valor al entrar o salir de la cartera local. No incluye la rentabilidad anterior en otra entidad. Excluye traspasos internos. Requiere 365 días de flujos y una solución única. Los huecos en precios dejan el resultado mensual sin calcular.</p></details>`+bookAlerts()
+    cards([['Plusvalía latente',change(p.latent),'Posiciones abiertas'],['Resultado de ventas',change(p.sales),'Neto desde el inicio'],
+      ['Resultado de traspasos',change(p.transfers),'Salidas de fondos desde el inicio'],['Capital neto',amount(p.capital),'Entradas menos salidas']])+
+    kpiGuide()+bookAlerts()
 }
 function bookBars(list){
   const max=Math.max(1,...list.map(p=>Math.abs(p.profit||0)))

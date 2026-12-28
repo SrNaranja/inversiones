@@ -391,16 +391,30 @@ def _panel_history(periods, movements):
     result = []
     names, previous = {}, {}
     net = defaultdict(D)
+    # Coste medio económico por cartera e ISIN. No hereda los lotes fiscales.
+    held, costs = defaultdict(D), defaultdict(D)
+    sales, transfers = defaultdict(D), defaultdict(D)
     capital = D(0)
     for p in periods:
         month = p['month']
         inflows, outflows = defaultdict(D), defaultdict(D)
         purchases = charges = D(0)
         incomplete = False
-        for row in months[month]:
+        for row in sorted(months[month],key=lambda r:(r['fecha_operacion'],-SIGNS[r['tipo']])):
             isin = row['isin']
             names[isin] = row['fondo']
             typ, amount = row['tipo'], D(row['neto'])
+            key = row['cartera'],isin
+            if SIGNS[typ] > 0:
+                held[key] += D(row['participaciones'])
+                costs[key] += amount
+            elif SIGNS[typ] < 0:
+                units = D(row['participaciones'])
+                released = costs[key] if units == held[key] else costs[key]*units/held[key]
+                held[key] -= units
+                costs[key] -= released
+                results = sales if typ == 'VENTA' else transfers
+                results[isin] += amount-released
             positive = typ in ('COMPRA','TRASPASO_ENTRADA','COMISION')
             (inflows if positive else outflows)[isin] += amount
             net[isin] += amount if positive else -amount
@@ -420,12 +434,21 @@ def _panel_history(periods, movements):
         for pos in p['positions']:
             holdings[pos['isin']].append(pos)
         funds = []
+        invested = market = D(0)
+        complete = True
         for isin in names:
             parts = holdings[isin]
             qty = sum((D(x['units']) for x in parts),D(0))
             priced = all(x['price'] is not None for x in parts)
             quote = parts[0] if parts and priced else {}
             value = qty*D(quote['price']) if quote else None if parts else D(0)
+            cost = sum((costs[x['portfolio'],isin] for x in parts),D(0))
+            invested += cost
+            if value is None:
+                complete = False
+            else:
+                market += value
+            latent = value-cost if value is not None and qty else None
             opening = previous.get(isin,D(0))
             profit = rate = None
             if value is not None and opening is not None:
@@ -436,9 +459,16 @@ def _panel_history(periods, movements):
             funds.append(dict(isin=isin,name=names[isin],units=format(qty,'f'),closed=not parts,
                               date=quote.get('date'),price=quote.get('price'),source=quote.get('source'),
                               value=euros(value),net=euros(net[isin]),profit=euros(profit),rate=rate,
+                              invested=euros(cost),average=euros(cost/qty if qty else None),
+                              latent=euros(latent),latentRate=euros(100*latent/cost if cost and latent is not None else None),
+                              sales=euros(sales[isin]),transfers=euros(transfers[isin]),
                               gain=euros(None if value is None else value-net[isin])))
             previous[isin] = value
+        latent = market-invested if complete else None
         result.append(dict(month=month,capital=euros(capital),purchases=euros(purchases),
+                           invested=euros(invested),market=euros(market if complete else None),
+                           latent=euros(latent),latentRate=euros(100*latent/invested if complete and invested else None),
+                           sales=euros(sum(sales.values())),transfers=euros(sum(transfers.values())),
                            charges=euros(charges),incompleteCosts=incomplete,funds=funds))
     return result
 

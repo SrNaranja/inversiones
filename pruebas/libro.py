@@ -6,6 +6,33 @@ from playwright.sync_api import sync_playwright
 from entorno import servidor, instancia
 from importar_web import serve
 import importador
+import fondos
+
+
+def coste_medio():
+    def op(day,kind,units,value,account='A'):
+        return dict(fecha_operacion='2024-01-'+day,cartera=account,isin='XX0000000010',
+                    fondo='Ejemplo',tipo=kind,participaciones=str(units),neto=str(value),
+                    traspaso_id='EXT-1' if kind.startswith('TRASPASO') else '',
+                    comisiones='',gastos='',impuestos='',retenciones='')
+    def panel(*ops,price='20'):
+        periods,errors,_=fondos.evaluate(list(reversed(ops)),[dict(fecha_vl='2024-01-31',
+            isin='XX0000000010',precio=price,fuente='Prueba')] if price else [])
+        assert not errors,errors
+        return fondos.panel_history(periods,list(reversed(ops)),[])[0]
+    buys=[op('01','COMPRA',50,400),op('02','COMPRA',50,600)]
+    sold=buys+[op('03','VENTA',50,750)]
+    f=panel(*sold)['funds'][0]
+    assert (f['average'],f['invested'],f['latent'],f['latentRate'])==('10.00','500.00','500.00','100.00')
+    assert (f['sales'],f['gain'])==('250.00','750.00')
+    closed=sold+[op('04','TRASPASO_SALIDA',50,450)]
+    p=panel(*closed)
+    assert p['transfers']=='-50.00' and p['invested']=='0.00' and p['latentRate'] is None
+    assert p['funds'][0]['average'] is None and p['funds'][0]['gain']=='200.00'
+    p=panel(*closed,op('05','COMPRA',10,200),op('06','DIVIDENDO',0,8),op('07','COMISION',0,2))
+    assert p['invested']=='200.00' and p['funds'][0]['gain']=='206.00'
+    assert panel(*sold,op('01','COMPRA',5,200,'B'))['invested']=='700.00'
+    assert panel(*sold,price=None)['latent'] is None
 
 
 def confirm(db, files):
@@ -115,7 +142,11 @@ def long_example(p,url):
             if i==11:
                 assert p.locator('tbody tr').count()==3
     p.evaluate('go(1)')
+    p.click('.kpi-guide > summary')
+    assert 'venta' in p.inner_text('.kpi-guide')
+    assert 'Plusvalía latente' in p.inner_text('thead')
     p.locator('tbody button').first.click()
+    assert 'Coste medio' in p.inner_text('dialog[open]')
     p.click('.compare-now')
     p.select_option('[data-control=benchmark]','2')
     assert p.locator('.series-key button').count()==3
@@ -225,6 +256,7 @@ def tir_con_cobros(p):
 
 
 if __name__=='__main__':
+    coste_medio()
     with sync_playwright() as pw, tempfile.TemporaryDirectory() as folder:
         browser=pw.chromium.launch(executable_path='/usr/bin/chromium', args=['--no-sandbox'])
         p=browser.new_page()

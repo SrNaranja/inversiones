@@ -1,3 +1,10 @@
+# 0.11.0-beta.9
+
+- Inversiones muestra el coste medio, el capital invertido y la plusvalía en euros y porcentaje de las posiciones abiertas. La ficha separa ventas, traspasos e histórico.
+- Resumen conserva el resultado histórico y muestra el capital neto. Rentabilidad desglosa los resultados desde el inicio.
+- Guía de indicadores desplegable con fórmulas y un ejemplo. El coste medio es económico, no fiscal.
+- Los cálculos usan los movimientos guardados. Sin migración ni reimportación.
+
 # 0.11.0-beta.8
 
 - Se renumera la beta 7.1 para que Home Assistant detecte la actualización desde la beta 7.
