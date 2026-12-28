@@ -1,8 +1,9 @@
 # Inversiones · 0.11.0-beta.1 local
 
 - Aplicación HAOS en `inversiones/` con arranque Docker, Ingress para un usuario y SQLite en `/data/inversiones.sqlite3`. Las rutas anteriores enlazan al mismo código. Ver [guía](inversiones/DOCS.md).
-- Cloud con datos ficticios. Pasan portabilidad, datos, libro y ha. Dos prefijos simulados en Chromium, acceso, migración simulada 4 a 5, reinicios y recuperación en otra carpeta. YAML leído y contenido Docker comprobado sin imagen base.
-- Pendientes la compilación con Python Alpine, la distribución autorizada y el ensayo completo en HAOS desechable con Supervisor, actualización y restauración. Sin datos reales.
+- Cloud con datos ficticios. Pasan portabilidad, datos, libro y ha. Dos prefijos simulados en Chromium, acceso, migración simulada 4 a 5, reinicios y recuperación en otra carpeta. YAML leído y contenido Docker comprobado.
+- Docker en Cloud (amd64, Python 3.13 Alpine). Compilación y tres arranques aislados con el mismo volumen /data. Una importación ficticia conserva la revisión y el capital tras dos sustituciones del contenedor. Acceso directo con identidad simulada denegado en cada arranque (403).
+- Pendientes la validación en aarch64, la distribución autorizada y el ensayo completo en HAOS desechable con Supervisor, actualización y restauración. Sin datos reales.
 
 # Inversiones · 0.10 en desarrollo
 
