@@ -1,6 +1,8 @@
-# Inversiones · Demostración 0.10 en desarrollo
+# Inversiones · Beta para Home Assistant OS
 
-Aplicación de prueba en español para una única cartera y sus cuentas. Utiliza exclusivamente datos ficticios. El prototipo aún no tiene autenticación para datos privados ni paquete instalable en Home Assistant OS.
+Aplicación para una cartera y sus cuentas. Consulta la [guía de actualización, copias y modo privado](inversiones/DOCS.md). La instalación arranca en pruebas. La importación privada está limitada a Home Assistant con Ingress. Antes de usar datos personales, comprueba los permisos y restaura una copia de prueba en una instancia aislada.
+
+La web independiente y las pruebas de este repositorio usan exclusivamente datos ficticios.
 
 ## Abrir en local
 

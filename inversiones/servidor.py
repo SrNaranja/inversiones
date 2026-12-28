@@ -8,6 +8,7 @@ import os
 import sqlite3
 import shutil
 import importador
+from fondos import valid_isin
 import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -17,6 +18,8 @@ ROOT = Path(__file__).resolve().parent
 PROJECT = ROOT.parent if (ROOT.parent/'repository.yaml').is_file() else ROOT
 WEB = ROOT / 'web'
 VERSION = 5
+APP_VERSION = json.loads(next(line.split(':',1)[1] for line in
+    (ROOT/'config.yaml').read_text().splitlines() if line.startswith('version:')))
 DOT_FILES = {
     '/Instrucciones-Dot.txt': ROOT/'Instrucciones-Dot.txt',
     '/MyInvestor-2024-03.csv': ROOT/'ejemplos'/'MyInvestor-2024-03.csv',
@@ -92,7 +95,7 @@ def integer(n, top):
     return type(n) is int and 0 <= n <= top
 
 
-def valid(key, data):
+def valid(key, data, private=False):
     if key == 'plan':
         limits = dict(fija=100, variable=100, liquido=100, mensual=99999999, gastos=99999999,
                       meses=120, reserva=99999999, indice=6)
@@ -100,15 +103,15 @@ def valid(key, data):
                 and all(type(data[k]) in (int,float) and 0 <= data[k] <= v for k,v in limits.items())
                 and integer(data['indice'],6) and integer(data['meses'],120)
                 and math.isclose(sum(data[k] for k in ('fija','variable','liquido')),100))
-    if isinstance(key,str) and re.fullmatch(r'class/XX[A-Z0-9]{10}',key):
+    if isinstance(key,str) and key.startswith('class/') and (valid_isin(key[6:]) if private else re.fullmatch('XX[A-Z0-9]{10}',key[6:])):
         return data in ('fija','variable','pendiente')
     if not isinstance(key,str) or not isinstance(data,list) or len(data)>100:
         return False
     group, _, month = key.partition('/')
-    if group=='liquid' or re.fullmatch(r'sample-[1-9][0-9]{0,15}',group):
+    if group==('personal' if private else 'liquid') or (not private and re.fullmatch(r'sample-[1-9][0-9]{0,15}',group)):
         if not re.fullmatch(r'(?:19[0-9]{2}|20[0-9]{2}|2100)-(?:0[1-9]|1[0-2])',month):
             return False
-    elif group != 'accounts' or month not in map(str,range(12,25)):
+    elif private or group != 'accounts' or month not in map(str,range(12,25)):
         return False
     types = ['Corriente','Ahorro']
     ids=set()
@@ -123,7 +126,7 @@ def valid(key, data):
     return True
 
 
-def state(path, update=None):
+def state(path, update=None, *, private=False):
     with contextlib.closing(open_existing(path)) as conn, conn:
         conn.execute('BEGIN IMMEDIATE' if update else 'BEGIN')
         if conn.execute('PRAGMA user_version').fetchone()[0] != VERSION:
@@ -131,13 +134,15 @@ def state(path, update=None):
         if update is None:
             result = {}
             for key, body, rev in conn.execute('SELECT key,body,revision FROM settings'):
+                if key=='private_start' or (private and key.startswith(('accounts/','sample-','class/XX','liquid/'))):
+                    continue
                 data=json.loads(body)
-                if not valid(key,data):
+                if not valid(key,data,private):
                     raise ValueError()
                 result[key]={'data':data,'revision':rev}
             return result
         key, data, revision = update['key'], update['data'], update['revision']
-        if not valid(key,data) or not integer(revision,2**53-1):
+        if not valid(key,data,private) or not integer(revision,2**53-1):
             raise ValueError()
         old = conn.execute('SELECT revision FROM settings WHERE key=?',(key,)).fetchone()
         if revision != (old[0] if old else 0):
@@ -148,12 +153,12 @@ def state(path, update=None):
         return {'revision':revision+1}
 
 
-def funds(path, data=None):
+def funds(path, data=None, *, private=False):
     with contextlib.closing(open_existing(path)) as conn, conn:
         conn.execute('BEGIN IMMEDIATE' if isinstance(data,dict) and 'confirm' in data else 'BEGIN')
         if conn.execute('PRAGMA user_version').fetchone()[0]!=VERSION:
             raise ValueError()
-        return importador.process(conn,data)
+        return importador.process(conn,data,private=private)
 
 
 def example_view():
@@ -180,7 +185,19 @@ def ha_storage(directory):
         prepare(db)
     if not marker.exists():
         marker.touch(mode=0o600,exist_ok=False)
-    return db,user
+    return db,user,options.get('datos_personales') is True
+
+
+def check_mode(path,private):
+    with contextlib.closing(open_existing(path)) as conn:
+        started=conn.execute("SELECT 1 FROM settings WHERE key='private_start'").fetchone()
+        if started and not private:
+            raise ValueError('Cartera privada. Activa datos_personales en Home Assistant.')
+        if private and not started:
+            revision=conn.execute('SELECT max(id) FROM fund_batches').fetchone()[0]
+            if importador.active_batch(conn,revision) or any(json.loads(row[0]) for row in
+                    conn.execute("SELECT body FROM settings WHERE key LIKE 'liquid/%'")):
+                raise ValueError('Hay pruebas activas. Desactiva datos_personales, haz una copia, quita los saldos de prueba y revierte los lotes.')
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -217,7 +234,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200,DOT_FILES[path].read_bytes(),'text/csv' if path.endswith('.csv') else 'text/plain')
         if path in ('/api/demo','/api/fondos'):
             try:
-                payload=(funds if path=='/api/fondos' else state)(self.server.db_path)
+                payload=(funds if path=='/api/fondos' else state)(self.server.db_path,private=self.server.private)
             except (sqlite3.Error,ValueError):
                 return self.send(503,b'{}')
             return self.send(200,json.dumps(payload).encode())
@@ -226,7 +243,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(404,b'{}')
         body=(WEB/name).read_bytes()
         if name=='index.html':
-            body=body.replace(b'<html lang="es">',b'<html lang="es" data-store="sqlite">')
+            mode='private' if self.server.private else 'test'
+            body=body.replace(b'<html lang="es">',f'<html lang="es" data-store="sqlite" data-mode="{mode}">'.encode())
+            body=body.replace(b'<!--version-->',f'v{APP_VERSION}'.encode())
         self.send(200,body,mimetypes.guess_type(name)[0])
 
     def do_POST(self):
@@ -242,7 +261,7 @@ class Handler(BaseHTTPRequestHandler):
             payload=json.loads(self.rfile.read(size))
             if not isinstance(payload,dict):
                 raise ValueError()
-            response=(funds if path=='/api/fondos' else state)(self.server.db_path,payload)
+            response=(funds if path=='/api/fondos' else state)(self.server.db_path,payload,private=self.server.private)
         except (ValueError,TypeError,KeyError,RecursionError):
             return self.send(400,b'{}')
         except sqlite3.Error:
@@ -252,9 +271,13 @@ class Handler(BaseHTTPRequestHandler):
         self.send(200,json.dumps(response).encode())
 
 
-def make_server(path,port=3000,cloud=False,*,ingress_user=None):
+def make_server(path,port=3000,cloud=False,*,ingress_user=None,private=False):
+    if private and not ingress_user:
+        raise ValueError('La cartera privada requiere Ingress.')
+    check_mode(path,private)
     server=ThreadingHTTPServer(('0.0.0.0' if cloud else '127.0.0.1',port),Handler)
     server.ingress_user=ingress_user
+    server.private=private
     server.db_path=path
     server.files={p.name for p in WEB.iterdir() if p.suffix in ('.js','.css','.html') and not p.is_symlink()}
     return server
@@ -275,8 +298,8 @@ if __name__ == '__main__':
         if args.ha:
             if args.crear or args.copia or args.cloud_demo or args.puerto!=3000:
                 parser.error('El modo HA requiere configuración propia.')
-            db,user=ha_storage(Path('/data'))
-            with make_server(db,8099,True,ingress_user=user) as server:
+            db,user,private=ha_storage(Path('/data'))
+            with make_server(db,8099,True,ingress_user=user,private=private) as server:
                 server.serve_forever()
             parser.exit()
         db=args.datos.resolve()/'demo.sqlite3'

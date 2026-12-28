@@ -201,9 +201,16 @@ function render(){
   $('nav').innerHTML=sections.map(i=>`<button ${active===i?'aria-current="page" class="on"':''} onclick="go(${i})">${titles[i]}</button>`).join('')
   $('h1').textContent=page===0?'Mi cartera':titles[active]
   document.title='Inversiones · '+titles[page]
+  const empty=personal&&!ledger
+  $('.date').hidden=empty
+  if(empty && page!==12){
+    $('#statusLine').textContent='Cartera privada'
+    $('#content').innerHTML='<section><h2>Sin cierres guardados</h2><p>Importa tu primer CSV o pulsa Ver demo para explorar la aplicación.</p><button class="primary" onclick="go(12)">Importar CSV</button></section>'
+    return
+  }
   const coverage=ledger?bookStatus():page===5?'Índices simulados en EUR':accountCoverage(end)
   $('#statusLine').textContent=ledger?coverage:'Cierre del '+new Date(2024,end,0).toLocaleDateString('es-ES')+' · '+coverage
-  if(page===12) $('#statusLine').textContent=tour?'Ejemplo temporal':'Fondos · Entorno de prueba'
+  if(page===12) $('#statusLine').textContent=tour?'Ejemplo temporal':personal?'Fondos · Cartera privada':'Fondos · Entorno de prueba'
   const views=ledger?bookViews:[homePage,investmentPage,movements,report,patrimony,comparison,allocationPage,riskDetails,accountPage,planningPage,performancePage,calendarPage,importPage]
   const tabs=subpages[active]?.map(i=>{
     const label=i===2?(ledger?'Histórico':'Del mes'):i===4?'General':i===10?'Evolución':titles[i]

@@ -6,6 +6,8 @@ function demoActive(){
 }
 const tour=connected&&(demoActive()||new URLSearchParams(location.search).get('ejemplo')==='3')
 
+const personal=!tour&&document.documentElement.dataset.mode==='private'
+
 function switchMode(showDemo,route='resumen'){
   const url=new URL(location.href)
   if(showDemo) url.searchParams.set('ejemplo','3')

@@ -1,3 +1,9 @@
+# Inversiones · 0.11.0-beta.3
+
+- El usuario confirma en HAOS la actualización a beta 2, la conservación de los saldos y el regreso desde la demo. Beta 3 muestra la versión de config.yaml, admite ISIN verificados por dígito de control bajo Ingress y bloquea la mezcla con lotes y saldos de prueba activos. Tras confirmar el primer lote privado se requiere datos_personales. La web independiente sigue restringida a pruebas.
+- Cloud, exclusivamente datos sintéticos. Portabilidad, datos, importación, mensual, libro, importar_web y ha. Se comprobó el rechazo de ISIN inválidos, la clasificación, el modo demo y la restauración de SQLite en otra carpeta. Imágenes amd64 y arm64 construidas. En Docker amd64 se conservan cuatro movimientos y 1.970 € al pasar de beta 2 a beta 3 y en otro volumen con copia en reposo.
+- Pendiente validar en HAOS la recuperación con Supervisor en una instancia aislada y los permisos con otro usuario. Mantener el modo de prueba hasta entonces. No se han leído extractos privados ni verificado su compatibilidad individual. Ver inversiones/DOCS.md.
+
 # Inversiones · 0.11.0-beta.2
 
 - Beta 1 instalada en HAOS según el usuario. Marzo ficticio conservado tras dos reinicios de HA. Dos cuentas guardadas después.

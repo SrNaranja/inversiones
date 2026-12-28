@@ -7,7 +7,7 @@ const change=v=>v==null?'—':signed(Number(v))
 const rateText=v=>v==null?'—':pctSigned(Number(v))
 const localDay=d=>d?d.split('-').reverse().join('/'):'—'
 const monthLabel=s=>months[Number(s.slice(5))-1]+' '+s.slice(0,4)
-const liquidKey=t=>(ledger.sample?'sample-'+ledger.sample.batch:'liquid')+'/'+ledger.periods[t]?.month
+const liquidKey=t=>(ledger.sample?'sample-'+ledger.sample.batch:personal?'personal':'liquid')+'/'+ledger.periods[t]?.month
 const sampleAccounts=t=>ledger.sample?.balances[ledger.periods[t]?.month]
 const hasCash=t=>!!(store[liquidKey(t)]||sampleAccounts(t))
 const liquid=t=>hasCash(t)?cash(t):null
@@ -64,7 +64,7 @@ function coverageLabel(p){
 }
 function bookStatus(){
   const p=current()
-  return (tour?'Ejemplo temporal · ':ledger.sample?'Prueba de 3 años · ':'CSV · ')+(p.closing==null?'Borrador':'Cierre')+' · '+coverageLabel(p)+(hasCash(end)?' · '+accountsAt(end).length+' cuentas':' · Saldo pendiente')
+  return (tour?'Ejemplo temporal · ':ledger.sample?'Prueba de 3 años · ':personal?'Cartera privada · ':'CSV · ')+(p.closing==null?'Borrador':'Cierre')+' · '+coverageLabel(p)+(hasCash(end)?' · '+accountsAt(end).length+' cuentas':' · Saldo pendiente')
 }
 function bookAlerts(){
   const p=current(), list=[]
@@ -377,7 +377,7 @@ function bookChart(){
 }
 function bookReport(){
   const p=current()
-  const lines=['Datos ficticios · EUR · Ámbito local · Lote '+p.batch,
+  const lines=[(personal?'Cartera privada':'Datos ficticios')+' · EUR · Ámbito local · Lote '+p.batch,
     (p.closing==null?'Borrador':'Cierre')+' · '+coverageLabel(p),
     'Apertura · '+amount(p.opening),'Entradas · '+amount(p.inflow),'Salidas · '+amount(p.outflow),
     'En tránsito · '+amount(p.transit),'Valor de inversiones · '+amount(p.closing),

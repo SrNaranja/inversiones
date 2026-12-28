@@ -48,16 +48,16 @@ async function startImports(){
         <small>Un CSV de operaciones y cierres · Hasta 1 MB</small>
         <input hidden type="file" id="monthly-file" accept=".csv,text/csv">
         <div><button class="primary" id="choose">Elegir archivo</button>
-        <button id="monthly-example">Probar con un ejemplo</button></div>
+        ${personal?'':'<button id="monthly-example">Probar con un ejemplo</button>'}</div>
       </div>
       <aside><h2>Cómo importar el mes</h2>
         <ol><li>Pide el CSV a Dot o a tu hilo de finanzas.</li><li>Abre el archivo aquí para ver las operaciones.</li><li>Confirma los datos nuevos.</li></ol>
         <a href="Instrucciones-Dot.txt" download>Instrucciones comunes ↓</a>
         <a href="${dotFile}" download>Ejemplo de CSV ↓</a>
-        ${!book.counts.mov&&!book.counts.vl&&!book.counts.fiscal?'<div><button class="link" id="long-example">Probar 3 años con precios y cuentas →</button></div>':'<div><button class="link" onclick="switchMode(true)">Explorar tres años sin guardar →</button></div>'}
+        ${!personal&&!book.counts.mov&&!book.counts.vl&&!book.counts.fiscal?'<div><button class="link" id="long-example">Probar 3 años con precios y cuentas →</button></div>':'<div><button class="link" onclick="switchMode(true)">Explorar tres años sin guardar →</button></div>'}
       </aside>
     </div>
-    <p class="dot-privacy"><b>Solo datos ficticios.</b> Usa el ejemplo con identificadores XX. Al confirmar, el panel mostrará el histórico importado con sus propios saldos.</p>`
+    <p class="dot-privacy">${personal?'<b>Cartera privada.</b> Usa ISIN válidos y alias sin datos bancarios.':'<b>Solo datos ficticios.</b> Usa el ejemplo con identificadores XX.'} Al confirmar, el panel mostrará el histórico importado con sus propios saldos.</p>`
   }
   function bindMonthly(){
     const zone=find('#drop-zone'), picker=find('#monthly-file')
@@ -78,7 +78,7 @@ async function startImports(){
       zone.classList.remove('receiving')
       loadMonthly([...e.dataTransfer.files])
     }
-    find('#monthly-example').onclick=()=>loadMonthly()
+    if(!personal) find('#monthly-example').onclick=()=>loadMonthly()
     if(find('#long-example')) find('#long-example').onclick=()=>run('example')
   }
   async function loadMonthly(files){
@@ -133,6 +133,7 @@ async function startImports(){
     await run('import',value)
   }
   function validateIds(k,value,attached=''){
+    if(personal) return // El servidor valida el ISIN y los alias de las series privadas.
     const id=/^XX[A-Z0-9]{10}$/i
     const cell=String.raw`(?:"(?:[^"]|"")*"|[^";]*)`
     const line=new RegExp('^(?:'+cell+';){'+(k==='mov'?5:1)+'}"?(XX[A-Z0-9]{10})"?;','i')
@@ -193,15 +194,15 @@ async function startImports(){
       ${monthlyEditor()}
       <details id="advanced"><summary>Opciones avanzadas · Histórico, precios y datos fiscales</summary>
       <div class="row"><div><h2>Importar varios archivos</h2><small>Incluye aquí movimientos de varios meses, precios o registros fiscales.</small></div>
-        <button id="sample">Cargar ejemplo</button></div>
+        ${personal?'':'<button id="sample">Cargar ejemplo</button>'}</div>
       <div class="csv-pair">${editor('mov','Pega aquí las 17 columnas con su cabecera…')}${editor('vl','fecha_vl;isin;precio;divisa;tipo;fuente')}</div>
       <details><summary>Fotografía fiscal opcional</summary>
         <p>Se conserva por separado. Una nueva fotografía del mismo fondo reemplaza la anterior sin crear compras ni modificar cierres.</p>
-        <label>ISIN ficticio <input id="attached" placeholder="XX0000000010" maxlength="12"></label>
+        <label>ISIN <input id="attached" placeholder="ISIN del fondo" maxlength="12"></label>
         ${editor('fiscal','Fecha fiscal;Inversión;Valor de mercado;Resultado fiscal')}</details>
       <div class="row csv-actions"><label><input id="spanish" type="checkbox"> Convertir fechas DD/MM/AAAA y coma decimal</label>
       <div><button class="link" id="clear">Limpiar</button> <button class="primary" id="preview">Revisar lote</button></div></div>
-      <small>Solo datos ficticios con ISIN de prueba XX. CSV en UTF-8, separado por punto y coma. No pegues extractos personales.</small></details>
+      <small>${personal?'Usa el formato de la guía y los ISIN originales.':'Solo datos ficticios con ISIN de prueba XX.'} CSV en UTF-8, separado por punto y coma. No pegues extractos personales.</small></details>
       </section>
       <div id="csv-alert" role="alert"></div><div id="review"></div>
       <div id="csv-saved">${saved?`<p class="positive" role="status">${imported?[imported.count?imported.count+(imported.count===1?' movimiento guardado':' movimientos guardados'):'',imported.prices?'Cierres guardados · '+imported.prices:'',name(imported.month)].filter(Boolean).join(' · '):'Lote '+book.revision+' guardado en SQLite.'}</p>`:''}
@@ -222,12 +223,12 @@ async function startImports(){
           const value=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer())
           reset()
           find('#csv-'+k).value=value
-        }catch{alertUser('Elige un CSV ficticio en UTF-8 de hasta 1 MB. Los ZIP no se admiten.')}
+        }catch{alertUser('Elige un CSV en UTF-8 de hasta 1 MB. Los ZIP no se admiten.')}
       }
     }
     bindMonthly()
     find('#advanced').oninput=reset
-    find('#sample').onclick=()=>{
+    if(!personal) find('#sample').onclick=()=>{
       clear()
       for(const [k,v] of Object.entries(book.examples)) find('#csv-'+k).value=v
       find('#preview').focus()
@@ -271,7 +272,7 @@ async function startImports(){
       validateIds(k,value,attached)
       files[k]=value
     }
-    if(!Object.keys(files).length) throw Error('Carga el ejemplo o añade algún CSV ficticio.')
+    if(!Object.keys(files).length) throw Error('Carga el ejemplo o añade algún CSV.')
     return {files,es:find('#spanish').checked,attached:files.fiscal?attached:''}
   }
   async function run(action,monthly=null){
@@ -394,7 +395,7 @@ async function startImports(){
     find('#csv-report').onclick=()=>{
       const a=document.createElement('a')
       a.download=`Fondos-${p.month}-lote-${batch}.txt`
-      const txt=['Fondos ficticios · EUR · Ámbito local · Lote '+batch,name(p.month),
+      const txt=[(personal?'Cartera privada':'Fondos ficticios')+' · EUR · Ámbito local · Lote '+batch,name(p.month),
         'Apertura '+eur(p.opening),'Entradas '+eur(p.inflow),'Salidas '+eur(p.outflow),'Tránsito '+eur(p.transit),
         unvalued?'Borrador · Valoración pendiente':p.closing==null?'Borrador · Parcial '+eur(p.partial):'Cierre '+eur(p.closing),
         'Resultado del mes '+eur(p.profit),'Resultado acumulado '+eur(p.cumulative),...p.issues,

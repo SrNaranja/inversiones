@@ -114,14 +114,14 @@ function accountEditor(records){
   return `<section class="account-editor">
     <div class="row"><h2>Saldos de ${date(end).toLowerCase()}</h2>
       <button class="primary" onclick="editAccount()">+ Añadir cuenta</button></div>
-    <p>Usa solo datos ficticios. Cada saldo corresponde al mes seleccionado. ${storeLabel}</p>
+    <p>${personal?'Usa alias sin información bancaria.':'Usa solo datos ficticios.'} Cada saldo corresponde al mes seleccionado. ${storeLabel}</p>
     ${ledger&&!hasCash(end)?'<button id="zero-cash" onclick="zeroCash()">Confirmar saldo total de 0 €</button>':''}
     <div id="account-status" role="status"></div>
     ${records.map(a=>`<div class="account-item">
       <div><b>${escapeName(a.name)}</b><small>${a.type}</small></div>
       <div><b>${money(a.cents/100)}</b><small>Cambio mensual · ${accountChange(a,end)}</small></div>
       <button onclick="editAccount(${a.id})" aria-label="Editar saldo de ${escapeName(a.name)}">Editar</button>
-    </div>`).join('')||'<p>Sin cuentas en este cierre. Puedes añadir una con saldo ficticio.</p>'}
+    </div>`).join('')||'<p>Sin cuentas en este cierre. Puedes añadir una cuenta.</p>'}
     <div class="row account-links"><button class="link" onclick="go(6)">Ver reparto →</button>
       <button class="link" onclick="go(7)">Ver riesgo →</button></div>
   </section>`
@@ -154,8 +154,8 @@ function editAccount(id){
   const title=current?'Editar saldo':'Añadir cuenta'
   dialog.innerHTML=`<form id="account-form" autocomplete="off">
     <div class="row"><h2 id="detailTitle">${title}</h2><button type="button" aria-label="Cerrar" onclick="this.closest('dialog').close()">✕</button></div>
-    <p>${date(end)} · Solo datos ficticios</p>
-    <label>Alias ficticio<input name="alias" maxlength="32" required placeholder="Cuenta de ejemplo"></label>
+    <p>${date(end)} · ${personal?'Cartera privada':'Solo datos ficticios'}</p>
+    <label>Alias de cuenta<input name="alias" maxlength="32" required placeholder="Cuenta de ejemplo"></label>
     <label>Tipo de cuenta<select name="kind">${accountTypes.map(type=>`<option>${type}</option>`).join('')}</select></label>
     <label>Saldo al cierre (€)<input name="amount" inputmode="decimal" placeholder="0,00" required maxlength="14"></label>
     <small>Este saldo solo afecta al cierre seleccionado. No introduzcas números de cuenta ni datos reales.</small>
@@ -185,7 +185,7 @@ function editAccount(id){
     const error=form.querySelector('[role=alert]')
     error.textContent=''
     if(!name||/\d{6}/.test(name)){
-      error.textContent='Usa un alias ficticio sin números largos.'
+      error.textContent='Usa un alias sin números largos.'
       return alias.focus()
     }
     if(records.some(a=>a.id!==id && a.name.toLowerCase()===name.toLowerCase())){

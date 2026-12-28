@@ -50,11 +50,30 @@ def field(row, key):
     return value
 
 
-def parse_row(kind, row, es, attached):
+def valid_isin(code):
+    """Estructura ISO 6166 y dígito de control. No verifica la emisión."""
+    if code.startswith('XX') or not re.fullmatch('[A-Z]{2}[A-Z0-9]{9}[0-9]',code):
+        return False
+    digits=''.join(str(int(c,36)) for c in code)
+    total=0
+    for i,c in enumerate(reversed(digits)):
+        n=int(c)*(2 if i%2 else 1)
+        total+=n-9 if n>9 else n
+    return total%10==0
+
+
+def check_id(code,private):
+    if private:
+        if not valid_isin(code):
+            raise ValueError('ISIN inválido. Comprueba el identificador y su dígito de control.')
+    elif not re.fullmatch('XX[A-Z0-9]{10}',code):
+        raise ValueError('Solo se admiten identificadores ficticios XX de 12 caracteres.')
+
+
+def parse_row(kind, row, es, attached, private):
     notes = []
     isin = attached if kind == 'fiscal' else field(row,'isin').upper()
-    if not re.fullmatch('XX[A-Z0-9]{10}',isin):
-        raise ValueError('Solo se admiten identificadores ficticios XX de 12 caracteres.')
+    check_id(isin,private)
     row['isin'] = isin
     if kind == 'fiscal':
         row['Fecha fiscal'] = day(row['Fecha fiscal'], True)
@@ -107,15 +126,18 @@ def parse_row(kind, row, es, attached):
 CLOSING_TYPES = {'VL','METAL','ETF','ACCION','INDICE','FX'}
 
 
-def monthly_quote(row, es):
+def monthly_quote(row, es, private):
     for key in ('cartera','referencia','fondo','isin'):
         field(row,key)
     if any(row[k] for k in ('fecha_valor','participaciones','bruto','comisiones','gastos','impuestos','retenciones','neto','traspaso_id')):
         raise ValueError('Un cierre no puede incluir datos de ejecución.')
     row['isin']=row['isin'].upper()
-    if not re.fullmatch('XX[A-Z0-9]{10}',row['isin']):
-        raise ValueError('Solo se admiten identificadores ficticios XX.')
     typ, currency = row['tipo'],row['divisa']
+    if private and typ in ('METAL','FX','INDICE'):
+        if not re.fullmatch('[A-Z0-9_-]{1,32}',row['isin']) or row['isin'].startswith('XX'):
+            raise ValueError('Usa un alias estable de la serie sin prefijo XX.')
+    else:
+        check_id(row['isin'],private)
     if (not re.fullmatch('[A-Z]{3}',currency) or (typ in ('VL','METAL') and currency!='EUR')
             or (typ=='FX' and currency=='EUR')):
         raise ValueError('Divisa incompatible con el tipo de cierre.')
@@ -130,7 +152,7 @@ def monthly_quote(row, es):
     return 'extra',row
 
 
-def parse(kind, text, es=False, attached=''):
+def parse(kind, text, es=False, attached='', *, private=False):
     """Devuelve las filas originales junto con sus valores normalizados."""
     source = text.lstrip('\ufeff').splitlines(keepends=True)
     reader = csv.reader(source,delimiter=';',strict=True)
@@ -154,10 +176,10 @@ def parse(kind, text, es=False, attached=''):
                 raise ValueError('Número de columnas incorrecto.')
             row=dict(zip(fields,(v.strip() for v in values)))
             if kind=='mov' and row['tipo'] in CLOSING_TYPES:
-                item['source'],row=monthly_quote(row,es)
+                item['source'],row=monthly_quote(row,es,private)
                 item['notes']=[]
             else:
-                item['notes']=parse_row(kind,row,es,attached)
+                item['notes']=parse_row(kind,row,es,attached,private)
             item['row']=row
         except ValueError as exc:
             item['error']=str(exc)

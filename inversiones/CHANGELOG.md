@@ -1,3 +1,9 @@
+# 0.11.0-beta.3
+
+- Versión visible en la cabecera y en la demo. Gráfica de resumen sin cambios.
+- Importación privada opcional en HAOS con validación de ISIN y revisión previa. Las pruebas permanecen activas por defecto. Sin cambios de esquema ni borrado de datos.
+- Mantén inicializar y datos_personales desactivados al actualizar desde beta 2. Comprueba tu copia en una instancia aislada antes de pasar a la cartera privada. Consulta Documentación.
+
 # 0.11.0-beta.2
 
 - Acceso a Importar CSV en la cabecera y demo temporal de tres años con salida confirmada.

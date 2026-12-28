@@ -5,6 +5,8 @@ Petición para copiar
 
 En la demo Cloud usa únicamente datos inventados, cartera Demo e identificadores XX de 12 caracteres. Puedes reproducir el ejemplo final. No envíes información personal a la demo. Las instrucciones sobre documentos reales se reservan para la instalación privada autorizada.
 
+En la cartera privada de Home Assistant usa los ISIN originales de los fondos, ETF y acciones, incluido el dígito de control. Nunca uses XX. Para series METAL, INDICE y FX sin ISIN, acuerda un alias estable de 1 a 32 caracteres en mayúsculas, números, guion o guion bajo, sin prefijo XX. No lo cambies entre meses.
+
 Formato
 - MyInvestor-AAAA-MM.csv en UTF-8. Copia exactamente la cabecera del ejemplo. Una fila por registro, 17 campos separados por punto y coma, sin explicaciones, totales ni Markdown. Usa fechas AAAA-MM-DD, números positivos con punto decimal, sin separadores de miles ni símbolos. Conserva la precisión original hasta 12 decimales. Entrecomilla textos que contengan punto y coma.
 - Mes natural en Europe/Madrid. Usa el mismo alias de cartera, identificadores y referencias de ejecución cada mes, independientemente de quién produzca el archivo. No uses números de cuenta, datos del titular, asuntos de correos ni identificadores del buzón. No inventes datos ausentes.
@@ -18,7 +20,7 @@ Operaciones de fondos en EUR
 Cierres mensuales
 - Para cada posición abierta, incluso sin operaciones, incluye la última valoración documentada del mes. Usa fecha_operacion para la fecha efectiva del dato, cartera para el alias, referencia para la fuente estable, tipo para la clase, isin para el identificador, fondo para el nombre, precio para el valor y divisa para la moneda. Deja todas las demás celdas vacías. No conviertas una compra en cotización. Si faltan precios, entrega el resto e indica cuáles faltan. Puedes entregar solo cierres en meses sin movimientos. No arrastres precios de meses anteriores.
 - VL indica valor liquidativo por participación en EUR. Los cierres de fondos actualizan la cartera. No se piden cotizaciones diarias. Si faltan valoraciones en fechas de flujo, la TWR puede quedar pendiente.
-- METAL indica valor total gestionado en EUR, sin duplicar los fondos internos. ETF y ACCION son cotizaciones unitarias. INDICE indica nivel de cierre en puntos y moneda de referencia. FX indica euros por una unidad de la divisa extranjera indicada en divisa. Conserva los mismos identificadores de prueba para cada serie. Estos cinco tipos se archivan aparte y todavía no se suman al panel. No registres sus operaciones como compras de fondos.
+- METAL indica valor total gestionado en EUR, sin duplicar los fondos internos. ETF y ACCION son cotizaciones unitarias. INDICE indica nivel de cierre en puntos y moneda de referencia. FX indica euros por una unidad de la divisa extranjera indicada en divisa. Conserva los mismos identificadores para cada serie. Estos cinco tipos se archivan aparte y todavía no se suman al panel. No registres sus operaciones como compras de fondos.
 - No incluyas fotografías fiscales como compras. Si no hay datos verificables, explica qué falta sin crear un CSV vacío.
 
 Ejemplo ficticio

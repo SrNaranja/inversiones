@@ -32,12 +32,12 @@ def active_batch(conn,revision):
     return parent if undone else revision
 
 
-def read(conn, revision):
+def read(conn, revision, cutoff=0):
     book = load(conn, revision)
     history = [dict(id=i, created=t, undo=u, months=json.loads(m)) for i,t,u,m in
-               conn.execute('SELECT id, created, undone, changed FROM fund_batches ORDER BY id DESC')]
+               conn.execute('SELECT id, created, undone, changed FROM fund_batches WHERE id>? ORDER BY id DESC',(cutoff,))]
     versions = {}
-    for month, batch, data in conn.execute('SELECT month,batch,body FROM fund_closings ORDER BY batch DESC'):
+    for month, batch, data in conn.execute('SELECT month,batch,body FROM fund_closings WHERE batch>? ORDER BY batch DESC',(cutoff,)):
         versions.setdefault(month, []).append({'batch': batch, 'period': json.loads(data)})
     return dict(revision=revision, examples=examples(), active=active_batch(conn,revision), history=history, versions=versions,
                 sample=book.get('sample'), panel=panel_history(book['periods'],[x['row'] for x in book['mov']],
@@ -45,7 +45,7 @@ def read(conn, revision):
                 extra=book.get('extra',[]),records={k:book[k] for k in HEADERS}, **summary(book))
 
 
-def apply_rows(book, data, batch):
+def apply_rows(book, data, batch, private=False):
     files = data['files']
     es = data.get('es', False)
     attached = data.get('attached', '')
@@ -57,7 +57,7 @@ def apply_rows(book, data, batch):
     grouped = {}
     for kind, text in files.items():
         try:
-            rows = parse(kind,text,es,attached.strip().upper())
+            rows = parse(kind,text,es,attached.strip().upper(),private=private)
         except (ValueError,csv.Error) as exc:
             changes.append(dict(source=kind,line=1,status='error',detail=str(exc)))
             continue
@@ -118,10 +118,14 @@ def apply_rows(book, data, batch):
     return changes
 
 
-def process(conn, data=None):
+def process(conn, data=None, *, private=False):
     revision = conn.execute('SELECT coalesce(max(id),0) FROM fund_batches').fetchone()[0]
+    cutoff=0
+    if private:
+        start=conn.execute("SELECT body FROM settings WHERE key='private_start'").fetchone()
+        cutoff=int(start[0]) if start else revision
     if data is None:
-        return read(conn, revision)
+        return read(conn, revision, cutoff)
     if not isinstance(data,dict) or type(data.get('revision')) is not int:
         raise ValueError()
     if data['revision']!=revision:
@@ -135,11 +139,11 @@ def process(conn, data=None):
         parent = conn.execute('SELECT parent FROM fund_batches WHERE id=?',(undone,)).fetchone()[0]
         book = load(conn,parent)
         changes = []
-    elif data.get('action')=='example' and not any(book[k] for k in HEADERS):
+    elif not private and data.get('action')=='example' and not any(book[k] for k in HEADERS):
         changes = apply_rows(book,{'files':three_years()},batch)
         book['sample'] = dict(batch=batch,balances=sample_balances())
     elif data.get('action')=='import':
-        changes = apply_rows(book,data,batch)
+        changes = apply_rows(book,data,batch,private)
     else:
         raise ValueError()
     if sum(len(book[k]) for k in HEADERS)+len(book.get('extra',[]))>15000:
@@ -163,7 +167,9 @@ def process(conn, data=None):
     conn.execute('INSERT INTO fund_batches(id,parent,undone,body,changed) VALUES(?,?,?,?,?)',
                  (batch,parent or None,undone,json.dumps(book),json.dumps(changed)))
     save_closings(conn,batch,changed,after)
-    return read(conn,batch)
+    if private:
+        conn.execute("INSERT OR IGNORE INTO settings VALUES('private_start',?,1)",(str(cutoff),))
+    return read(conn,batch,cutoff)
 
 
 def save_closings(conn,batch,changed,after):

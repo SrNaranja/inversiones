@@ -1,7 +1,7 @@
 name: Inversiones
 slug: inversiones
-version: "0.11.0-beta.2"
-description: Panel privado de inversiones en pruebas con datos ficticios
+version: "0.11.0-beta.3"
+description: Panel de inversiones con importación privada y demo temporal
 arch:
   - amd64
   - aarch64
@@ -13,6 +13,8 @@ ingress_port: 8099
 panel_icon: mdi:chart-line
 options:
   inicializar: false
+  datos_personales: false
 schema:
   usuario_id: str?
   inicializar: bool
+  datos_personales: bool?
