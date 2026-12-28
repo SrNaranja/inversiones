@@ -13,13 +13,13 @@ copias/
 *.zip
 *.log
 *.csv
-!ejemplos/movimientos.csv
-!ejemplos/precios.csv
+!inversiones/ejemplos/movimientos.csv
+!inversiones/ejemplos/precios.csv
 *.xlsx
 *.pdf
 *.pem
 *.key
 .DS_Store
 
-!ejemplos/MyInvestor-2024-03.csv
-!ejemplos/precios-marzo-2024.csv
+!inversiones/ejemplos/MyInvestor-2024-03.csv
+!inversiones/ejemplos/precios-marzo-2024.csv
