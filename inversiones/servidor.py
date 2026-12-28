@@ -8,6 +8,12 @@ import os
 import sqlite3
 import shutil
 import importador
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date
+from urllib.request import build_opener, HTTPRedirectHandler, Request
+from urllib.error import URLError
+from http.client import HTTPException
+from fondos import current_view, number
 from fondos import valid_isin
 import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -134,7 +140,7 @@ def state(path, update=None, *, private=False):
         if update is None:
             result = {}
             for key, body, rev in conn.execute('SELECT key,body,revision FROM settings'):
-                if key=='private_start' or (private and key.startswith(('accounts/','sample-','class/XX','liquid/'))):
+                if key.startswith(('snapshot/','quote/')) or key=='private_start' or (private and key.startswith(('accounts/','sample-','class/XX','liquid/'))):
                     continue
                 data=json.loads(body)
                 if not valid(key,data,private):
@@ -153,12 +159,126 @@ def state(path, update=None, *, private=False):
         return {'revision':revision+1}
 
 
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self,*args):
+        return None
+
+
+def finect_quote(isin):
+    if not valid_isin(isin):
+        raise ValueError()
+    request=Request('https://www.finect.com/fondos-inversion/'+isin,
+                    headers={'Accept':'text/html','User-Agent':'Inversiones-HA/0.11'})
+    with build_opener(NoRedirect).open(request,timeout=6) as response:
+        page=response.read(2500000).decode('utf8')
+    # Comprobar la ficha, el importe y la divisa por separado de la fecha.
+    return parse_finect(page,isin)
+
+
+def parse_finect(page,isin):
+    if not re.search(r'<title[^>]*>\s*'+isin+r'\b',page):
+        raise ValueError()
+    body=page.replace(r'\"','"')
+    offer=re.search(r'"offers":\{"@type":"Offer","price":"([\d.]+)","priceCurrency":"EUR"',body)
+    quote=re.search(r'"lastQuote":\{"datetime":"(\d{4}-\d\d-\d\d)T[^"]+","price":([\d.]+),',body)
+    if not offer or not quote or number(offer[1])!=number(quote[2]) or number(quote[2])<=0:
+        raise ValueError()
+    if date.fromisoformat(quote[1])>date.today():
+        raise ValueError()
+    return dict(isin=isin,fecha_vl=quote[1],precio=quote[2],divisa='EUR',tipo='VL',fuente='Finect')
+
+
+def fetch_quote(code):
+    try:
+        return finect_quote(code)
+    except (OSError,URLError,HTTPException,ValueError):
+        return None
+
+
+def remember(conn,key,data):
+    revision=conn.execute('SELECT coalesce(max(revision),0)+1 FROM revisions WHERE key=?',(key,)).fetchone()[0]
+    row=(key,json.dumps(data),revision)
+    conn.execute('INSERT INTO revisions VALUES(?,?,?)',row)
+    conn.execute('INSERT OR REPLACE INTO settings VALUES(?,?,?)',row)
+
+
+def dashboard(conn,book):
+    quotes=[json.loads(r[0]) for r in conn.execute("SELECT body FROM settings WHERE key LIKE 'quote/%'")]
+    book['live']=current_view(book['records'],quotes,date.today())
+    book['sealed']={}
+    for key,body in conn.execute("SELECT key,body FROM settings WHERE key LIKE 'snapshot/%'"):
+        month=key.split('/')[1]
+        seal=json.loads(body)
+        versions=book['versions'].get(month,[])
+        account=conn.execute('SELECT revision FROM settings WHERE key=?',('personal/'+month,)).fetchone()
+        book['sealed'][month]=bool(versions and versions[0]['batch']==seal['batch'] and
+                                   account and account[0]==seal['accountRevision'])
+    return book
+
+
+def seal_month(conn,book,data):
+    month=data['month']
+    entry=next((x for x in book['periods'] if x['month']==month),None)
+    account=conn.execute('SELECT body,revision FROM settings WHERE key=?',('personal/'+month,)).fetchone()
+    if (not entry or month>=date.today().isoformat()[:7] or not account or entry['missing']
+            or data.get('reviewed') is not True or book['sealed'].get(month)):
+        raise ValueError()
+    if data['accountRevision']!=account[1]:
+        return None
+    panel=book['panel'][book['periods'].index(entry)]
+    if panel.get('closing',entry['closing']) is None:
+        raise ValueError()
+    remember(conn,'snapshot/'+month,dict(batch=book['versions'][month][0]['batch'],
+        accountRevision=account[1],accounts=json.loads(account[0]),period=entry,panel=panel,
+        version=APP_VERSION,confirmed=date.today().isoformat()))
+    book['sealed'][month]=True
+    return book
+
+
 def funds(path, data=None, *, private=False):
+    action=data.get('action') if isinstance(data,dict) else None
+    if private and action=='quotes':
+        # No mantener una transacción abierta mientras responde el proveedor.
+        prior=funds(path,private=True)
+        if data['revision']!=prior['revision']:
+            return None
+        selected=prior['live'] if not data.get('month') else next(
+            (p for p in prior['periods'] if p['month']==data['month']),None)
+        if not selected or (data.get('month') and data['month']>=date.today().isoformat()[:7]):
+            raise ValueError()
+        codes=sorted({x['isin'] for x in selected['positions']})
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            received=list(pool.map(fetch_quote,codes))
     with contextlib.closing(open_existing(path)) as conn, conn:
-        conn.execute('BEGIN IMMEDIATE' if isinstance(data,dict) and 'confirm' in data else 'BEGIN')
+        write=isinstance(data,dict) and ('confirm' in data or action in ('quotes','seal'))
+        conn.execute('BEGIN IMMEDIATE' if write else 'BEGIN')
         if conn.execute('PRAGMA user_version').fetchone()[0]!=VERSION:
             raise ValueError()
-        return importador.process(conn,data,private=private)
+        if private and action in ('quotes','seal'):
+            book=importador.process(conn,private=True)
+            if data['revision']!=book['revision']:
+                return None
+            if action=='seal':
+                return seal_month(conn,dashboard(conn,book),data)
+            saved=0
+            for q in received:
+                if not q:
+                    continue
+                key='quote/'+q['isin']+'/'+q['fecha_vl'][:7]
+                old=conn.execute('SELECT body FROM settings WHERE key=?',(key,)).fetchone()
+                if old and json.loads(old[0])['fecha_vl']>q['fecha_vl']:
+                    continue
+                if not old or json.loads(old[0])!=q:
+                    remember(conn,key,q)
+                saved+=1
+            book['refreshed']=dict(received=saved,total=len(codes))
+            if data.get('month'):
+                cached=conn.execute("SELECT body FROM settings WHERE key LIKE ?",('quote/%/'+data['month'],))
+                book['candidates']=[q for q in (json.loads(r[0]) for r in cached)
+                                    if q['isin'] in codes and q['fecha_vl'][:7]==data['month']]
+            return dashboard(conn,book)
+        result=importador.process(conn,data,private=private)
+        return dashboard(conn,result) if private and result and 'records' in result else result
 
 
 def example_view():

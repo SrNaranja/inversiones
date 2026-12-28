@@ -1,3 +1,10 @@
+# 0.11.0-beta.7
+
+- Actual separa las últimas participaciones, los precios y los saldos conocidos de los meses históricos. La gráfica distingue el tramo provisional.
+- Actualizar precios consulta Finect por ISIN bajo demanda. Si la consulta falla se mantiene el último precio conocido. Sin tareas programadas.
+- Cerrar mes permite revisar movimientos, VL y saldos y conservar la fotografía confirmada. Los precios de otro mes no sirven para cerrar.
+- Desde beta 6, actualiza con copia previa. Sin reinstalar, cambiar opciones ni repetir la importación.
+
 # 0.11.0-beta.6
 
 - Al abrir la cartera se selecciona el último mes con precios completos. El mes en curso puede mostrar una estimación con la fecha y la antigüedad del precio más antiguo.

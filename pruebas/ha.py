@@ -83,16 +83,56 @@ def private_import(page,base):
         page.check('#reviewed')
     page.click('#confirm')
     page.click('#csv-saved .link')
-    assert '470,00' in page.inner_text('.wealth')
-    assert page.evaluate('current().month')=='2024-03'
+    assert page.evaluate('current().live')
+    assert page.inner_text('.date option:first-child')=='Actual'
+    assert '821,00' in page.inner_text('.wealth'),page.inner_text('.wealth')
     assert page.inner_text('.summary-donut strong')=='—'
     assert 'TIR en MyInvestor' in page.inner_text('.performance')
     page.reload()
     page.wait_for_selector('.dashboard')
-    assert page.evaluate('current().month')=='2024-03'
+    assert page.evaluate('current().live')
+    def mock_price(code):
+        return dict(isin=code,fecha_vl='2024-04-30',precio='120' if code.endswith('12') else '60',
+                    divisa='EUR',tipo='VL',fuente='Finect')
+    with patch.object(servidor,'finect_quote',side_effect=mock_price):
+        page.click('.valuation button')
+        page.click('#apply-valuation')
+        page.wait_for_selector('text=2 de 2 respuestas')
+        page.click('#dismiss')
+    assert '840,00' in page.inner_text('.wealth')
+    page.select_option('.date select','0')
+    page.click('.valuation button')
+    with patch.object(servidor,'finect_quote',side_effect=mock_price):
+        page.click('#fetch-month')
+        page.wait_for_selector('text=Sin precios válidos')
+    page.click('#dismiss')
     page.select_option('.date select','2')
     assert 'Borrador' in page.inner_text('#statusLine')
+    with patch.object(servidor,'finect_quote',side_effect=OSError):
+        page.click('.valuation button')
+        page.click('#fetch-month')
+        page.wait_for_selector('#review #confirm')
+        assert page.evaluate("document.querySelector('#csv-vl').value.includes('2024-04-30')")
+        page.click('#cancel')
+    page.evaluate('go(0)')
     page.select_option('.date select','1')
+    assert '470,00' in page.inner_text('.wealth')
+    page.click('.valuation button')
+    assert not page.locator('#verify-month').count()
+    page.click('#balance-link')
+    page.click('#zero-cash')
+    page.wait_for_function('hasCash(end)')
+    page.evaluate('go(0)')
+    page.click('.valuation button')
+    assert page.is_disabled('#apply-valuation')
+    page.check('#verify-month')
+    page.click('#apply-valuation')
+    page.wait_for_function('current().sealed')
+    page.reload()
+    page.wait_for_selector('.dashboard')
+    assert page.evaluate('current().live') and '840,00' in page.inner_text('.wealth')
+    page.select_option('.date select','1')
+    assert page.evaluate('current().sealed')
     page.click('#mode')
     page.wait_for_selector('.demo b')
     assert '35.530,45' in page.inner_text('.wealth')
@@ -100,7 +140,7 @@ def private_import(page,base):
     page.click('#mode')
     page.click('dialog .primary')
     page.wait_for_selector('#import-now')
-    assert '470,00' in page.inner_text('.wealth')
+    assert '840,00' in page.inner_text('.wealth')
 
 
 def ingress(db,user,private=False):
@@ -182,8 +222,14 @@ def private_history(folder):
     data=servidor.funds(db,private=True)
     assert len(data['periods'])==3
     assert len(data['history'])==1 and len(data['extra'])==5
-    assert not servidor.state(db,private=True)
-    servidor.state(db,dict(update,key='personal/2024-03'),private=True)
+    assert data['sealed']['2024-03']
+    assert set(servidor.state(db,private=True))=={'personal/2024-03'}
+    with patch.object(servidor,'finect_quote',side_effect=OSError):
+        retry=servidor.funds(db,dict(action='quotes',revision=data['revision']),private=True)
+        assert retry['live']==data['live'] and retry['periods']==data['periods']
+    servidor.state(db,dict(update,key='personal/2024-03',revision=1),private=True)
+    data=servidor.funds(db,private=True)
+    assert not data['sealed']['2024-03']
     servidor.state(db,dict(key='class/ZZTEST000012',data='variable',revision=0),private=True)
     target=folder/'recuperada'
     target.mkdir()
@@ -198,7 +244,20 @@ def private_history(folder):
         assert servidor.state(restored,private=True)==servidor.state(db,private=True)
 
 
+def quote_format():
+    code='ZZTEST000012'
+    page='<title>'+code+' - Fondo</title>"offers":{"@type":"Offer","price":"10.1234","priceCurrency":"EUR"},"lastQuote":{"datetime":"2024-03-28T00:00:00.000Z","price":10.1234,"change":1}'
+    assert servidor.parse_finect(page,code)['precio']=='10.1234'
+    for old,new in [(code,'ZZTEST000020'),('2024-03','2099-03'),('EUR','USD'),('lastQuote','other'),('10.1234','9')]:
+        try:
+            servidor.parse_finect(page.replace(old,new,1),code)
+        except ValueError:
+            continue
+        raise AssertionError('Cotización inválida aceptada')
+
+
 if __name__=='__main__':
+    quote_format()
     for name,size in [('icon.png',(128,128)),('logo.png',(250,100))]:
         png=(servidor.ROOT/name).read_bytes()
         assert png.startswith(b'\x89PNG\r\n\x1a\n')

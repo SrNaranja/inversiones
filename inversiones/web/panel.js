@@ -219,6 +219,7 @@ function render(){
   document.body.dataset.view=routes[page]
   $('#content').innerHTML=(tabs?`<div class="wealth-tabs" role="group" aria-label="${titles[active]}">${tabs}</div>`:'')+views[page]()
   if(page===12) startImports()
+  else if(personal&&ledger&&[0,1,4].includes(page)) $('#content').insertAdjacentHTML('afterbegin',valuationControls())
   if($('.plot')) chart()
   if(page===5) drawReturns()
   if(page===10) ledger?bookInspect($('.bars button:last-child')):inspectBar(end)

@@ -89,6 +89,10 @@ async function persistDemo(key,data){
     const next={...store,[key]:{data,revision:revision+1}}
     if(!connected) sessionStorage.setItem(sessionKey,JSON.stringify(next))
     store=next
+    if(personal&&ledger&&key===liquidKey(end)&&current().sealed){
+      current().sealed=false
+      $('.date select').selectedOptions[0].textContent=date(end)+' · Revisar cierre'
+    }
     return true
   }catch(err){
     const target=$('dialog[open] [role=alert]')||$('#content [role=alert]')||$('#storage-error')

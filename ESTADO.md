@@ -1,3 +1,9 @@
+# Inversiones · 0.11.0-beta.7
+
+- Actual por defecto en la cartera privada. Consulta manual de precios por ISIN a Finect, separada del histórico. Usa las rutas existentes y las tablas settings y revisions sin migración. La demo conserva su comportamiento aislado.
+- Revisión explícita por mes, saldos y versión del lote. Si falta un VL se ofrecen candidatos del mismo mes para revisar o se importa por CSV. La ficha pública no garantiza series históricas ni disponibilidad. Sin actualización automática.
+- En Cloud pasan portabilidad, importacion, libro, mensual, importar_web y ha con datos ficticios. El proveedor se ha simulado. Pendiente la comprobación en HAOS físico.
+
 # Inversiones · 0.11.0-beta.6
 
 - Vista provisional calculada al leer, sin cambios de esquema, precios guardados ni opciones. Se admiten diferencias entre ramas emparejadas. Siguen bloqueando las ramas sin pareja. La TWR conserva sus requisitos originales.

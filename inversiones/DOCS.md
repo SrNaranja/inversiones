@@ -12,6 +12,16 @@ El respaldo local permanece dentro de los datos de la aplicación. Conserva adem
 
 Instala Inversiones desde la tienda de aplicaciones con el repositorio https://github.com/SrNaranja/inversiones. En Configuración indica en `usuario_id` el identificador de usuario de Home Assistant (32 caracteres hexadecimales en minúscula). Guarda e inicia. La base se crea vacía automáticamente solo en una instalación nueva.
 
+## Actual y cierres mensuales
+
+**Actual** abre la cartera con las participaciones importadas, los precios más recientes disponibles y los últimos saldos conocidos. Revisa la fecha del último movimiento antes de valorar. Si faltan operaciones, importa primero el CSV. Un saldo de otro mes aparece identificado y no sustituye al saldo de cierre. El tramo final discontinuo es una estimación.
+
+**Actualizar precios** consulta las fichas públicas de Finect cuando lo solicitas. La consulta HTTPS incluye el ISIN y el proveedor puede ver la dirección IP de salida. Los saldos, importes, participaciones y credenciales no se envían. No hay consultas periódicas. Se comprueban identificador, fecha, divisa EUR e importe. Si cambia la ficha o falla la conexión, se conservan los valores conocidos. Los precios consultados se guardan por separado y un VL importado tiene prioridad para la misma fecha.
+
+**Cerrar mes** está disponible en Resumen para meses anteriores con histórico. Elige el mes después de importar sus movimientos. Revisa los precios de cada posición. Si faltan, **Buscar precios del mes** consulta Finect y comprueba también los precios conservados de ese mes. Si encuentra candidatos, abre la revisión del lote. Un candidato puede ser de mitad de mes. Verifica que sea el último VL publicado para ese mes antes de importarlo. Si falta o es anterior, usa **Importar CSV → Opciones avanzadas → Precios**. Una ficha actual no garantiza acceso a precios pasados.
+
+Introduce los saldos del mes en **Patrimonio → Cuentas** o confirma explícitamente un saldo cero. Vuelve a **Resumen → Cerrar mes**, revisa la información y confirma. Si existen diferencias entre las ramas de un traspaso, el cierre queda identificado con avisos y los resultados siguen siendo provisionales. Un traspaso sin pareja impide el cierre. Los cambios posteriores que modifiquen el cierre o sus saldos requieren volver a revisarlo. Las versiones anteriores se conservan en SQLite.
+
 ## Importar
 
 Abre **Importar CSV → Elegir archivo**. Selecciona un histórico o un mes en el formato de 17 columnas de las instrucciones de Dot. Revisa la vista previa y confirma solo si los movimientos y avisos cuadran. Los históricos pueden incluir varios meses. Reserva los nombres MyInvestor-AAAA-MM.csv para un único mes. Para precios en archivo separado o datos fiscales utiliza Opciones avanzadas.

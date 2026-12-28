@@ -312,7 +312,7 @@ async function startImports(){
         const imported=pending.monthly?{count:draft.changes.filter(x=>x.status==='new'&&x.source==='mov').length,prices:draft.changes.filter(x=>x.source!=='mov'&&x.status!=='duplicate').length,
           month:sourceDate(draft.changes[0].row).slice(0,7)}:null
         const target=imported?.month||(pending.files?.mov&&!pending.monthly?null:draft.changed.at(-1))
-        setBook(book,target)
+        setBook(book,personal&&book.live&&!imported&&!pending.files?.vl?book.live.month:target)
         draw(true,imported)
         if(imported&&book.periods.some(p=>p.month===imported.month)){
           find('#csv-month').value=imported.month
@@ -381,17 +381,17 @@ async function startImports(){
     find('#csv-periods').innerHTML=`<div class="row csv-actions"><label>Mes
       <select id="csv-month">${list.map(p=>`<option value="${p.month}">${name(p.month)}${p.closing==null?' · Borrador':''}</option>`).join('')}</select></label>
       <select aria-label="Versión del cierre" id="csv-version"></select></div><div id="csv-detail"></div>`
-    function selectMonth(){
-      selectPeriod(find('#csv-month').value)
+    function selectMonth(sync=true){
+      if(sync) selectPeriod(find('#csv-month').value)
       const versions=book.versions[find('#csv-month').value].filter(v=>v.period)
       find('#csv-version').innerHTML=versions.map((v,i)=>`<option value="${i}">${i?'Anterior':'Vigente'} · Lote ${v.batch}</option>`).join('')
       const show=()=>detail(versions[find('#csv-version').value])
       find('#csv-version').onchange=show
       show()
     }
-    if(ledger) find('#csv-month').value=current().month
+    if(ledger&&book.versions[current().month]) find('#csv-month').value=current().month
     find('#csv-month').onchange=selectMonth
-    selectMonth()
+    selectMonth(false)
   }
   function monthOperations(month){
     const ops=book.records.mov.map(x=>x.row).filter(x=>x.fecha_operacion.startsWith(month))
@@ -454,6 +454,12 @@ async function startImports(){
     book=await request()
     setBook(book)
     draw()
+    if(personal&&proposedPrices){
+      find('#advanced').open=true
+      find('#csv-vl').value=proposedPrices
+      proposedPrices=''
+      await run('import')
+    }
     root.setAttribute('aria-busy','false')
   }catch{
     root.textContent='No se pudo leer el histórico. Revisa la conexión antes de continuar.'

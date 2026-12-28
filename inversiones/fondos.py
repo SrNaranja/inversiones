@@ -216,7 +216,7 @@ def evaluate(moves, prices):
         return _evaluate(moves,prices)
 
 
-def _evaluate(moves,prices, *, as_of=None):
+def _evaluate(moves,prices, *, as_of=None, current_quotes=None):
     """Cierres por ejecución. Un traspaso entre meses conserva el efectivo en tránsito."""
     if not moves:
         return [],[],[]
@@ -234,6 +234,8 @@ def _evaluate(moves,prices, *, as_of=None):
             quotes[key]=p
     first=min(by_month)
     last=max([*by_month,*(k[0] for k in quotes)])
+    if current_quotes is not None:
+        last=as_of.isoformat()[:7]
     months = list(month_range(first,last))
     if len(months)>600:
         return [],['El histórico supera 50 años. Revisa las fechas.'],[]
@@ -253,17 +255,19 @@ def _evaluate(moves,prices, *, as_of=None):
         elif out[0]['fecha_operacion']>inc[0]['fecha_operacion']:
             errors.append('Entrada anterior a la salida en '+key[1])
         elif D(out[0]['neto'])!=D(inc[0]['neto']):
-            if as_of is not None:
-                paired[key]=D(out[0]['neto'])
-                continue
             sent,received=D(out[0]['neto']),D(inc[0]['neto'])
             delta=received-sent
             def money(value):
                 return format(value,'f').replace('.',',')+' €'
-            unresolved[key]=(f"Importes distintos en el traspaso {key[1]} · "
+            message=(f"Importes distintos en el traspaso {key[1]} · "
                              f"Salida {out[0]['fecha_operacion']} de {money(sent)} · "
                              f"Entrada {inc[0]['fecha_operacion']} de {money(received)} · "
-                             f"Diferencia pendiente {money(delta)}")
+                     f"Diferencia pendiente {money(delta)}")
+            if as_of is not None:
+                paired[key]=sent
+                warnings.append(message)
+            else:
+                unresolved[key]=message
     warnings.extend(unresolved.values())
     units=defaultdict(D)
     names,last_move={},{}
@@ -275,7 +279,7 @@ def _evaluate(moves,prices, *, as_of=None):
     latest={}
     current=as_of.isoformat()[:7] if as_of else None
     if current and current==last:
-        for q in prices:
+        for q in [*(current_quotes or []),*prices]:
             if q['fecha_vl']<=as_of.isoformat() and q['fecha_vl']>latest.get(q['isin'],{}).get('fecha_vl',''):
                 latest[q['isin']]=q
     for month in months:
@@ -318,7 +322,10 @@ def _evaluate(moves,prices, *, as_of=None):
             price=quotes.get((month,isin))
             if price and price['fecha_vl']<last_move[pos]:
                 price=None
-            if live and (not price or price['fecha_vl']>as_of.isoformat()):
+            if live and current_quotes is not None:
+                # Los precios consultados solo participan en el último punto.
+                price=latest.get(isin)
+            elif live and (not price or price['fecha_vl']>as_of.isoformat()):
                 price=latest.get(isin)
                 if price:
                     estimates.append(price['fecha_vl'])
@@ -505,3 +512,21 @@ def _time_weighted(panel, periods, movements, prices):
         if reason:
             item['twr'] = None
         item['twrNote'] = reason or 'Desde el inicio · Ámbito local'
+
+def current_view(records, quotes, today):
+    """Calcula Actual incluso antes de la primera importación del mes."""
+    cutoff=today.isoformat()
+    moves=[x['row'] for x in records['mov'] if x['row']['fecha_operacion']<=cutoff]
+    prices=[x['row'] for x in records['vl'] if x['row']['fecha_vl']<=cutoff]
+    with localcontext() as ctx:
+        ctx.prec=60
+        periods,errors,warnings=_evaluate(moves,prices,as_of=today,current_quotes=quotes)
+        if errors or not periods:
+            return None
+        p=periods[-1]
+        item=_panel_history(periods,moves)[-1]
+        # Los avisos se conservan aunque el cálculo provisional empareje las ramas.
+        return dict(p,**item,live=True,
+                    asOf=cutoff,provisional=True,issues=warnings,
+                    lastMove=max(r['fecha_operacion'] for r in moves),
+                    twr=None,twrNote='Solo disponible para cierres')

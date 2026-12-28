@@ -8,7 +8,12 @@ const rateText=v=>v==null?'—':pctSigned(Number(v))
 const localDay=d=>d?d.split('-').reverse().join('/'):'—'
 const monthLabel=s=>months[Number(s.slice(5))-1]+' '+s.slice(0,4)
 const liquidKey=t=>(ledger.sample?'sample-'+ledger.sample.batch:personal?'personal':'liquid')+'/'+ledger.periods[t]?.month
-const sampleAccounts=t=>ledger.sample?.balances[ledger.periods[t]?.month]
+function latestBalance(t){
+  const period=ledger.periods[t]
+  if(!period?.live||store[liquidKey(t)]) return null
+  return Object.keys(store).filter(k=>k.startsWith('personal/')&&k<liquidKey(t)).sort().at(-1)
+}
+const sampleAccounts=t=>ledger.sample?.balances[ledger.periods[t]?.month]??store[latestBalance(t)]?.data
 const hasCash=t=>!!(store[liquidKey(t)]||sampleAccounts(t))
 const liquid=t=>hasCash(t)?cash(t):null
 const netWorth=t=>{
@@ -43,14 +48,25 @@ function setBook(book,preferred){
   const ops=book.records.mov.map(x=>x.row).sort((a,b)=>a.fecha_operacion.localeCompare(b.fecha_operacion))
   const periods=book.periods.map((p,i)=>({...p,...book.panel[i],batch:book.versions[p.month][0].batch,
     moves:ops.filter(x=>x.fecha_operacion.startsWith(p.month))}))
+  if(personal&&book.live){
+    const live=book.live
+    while(periods.length&&periods.at(-1).month>=live.month) periods.pop()
+    for(const period of periods){
+      period.history=true
+      period.sealed=book.sealed[period.month]
+    }
+    periods.push({...live,batch:book.revision,moves:ops.filter(x=>x.fecha_operacion.startsWith(live.month)&&x.fecha_operacion<=live.asOf)})
+  }
   ledger={periods,ops,revision:book.revision,sample:book.sample}
   document.body.dataset.book='csv'
   const idx=periods.findIndex(p=>p.month===(preferred||before))
   const valued=periods.findLastIndex(p=>p.closing!=null&&!p.oldest)
-  end=idx>=0?idx:valued>=0?valued:periods.length-1
+  end=idx>=0?idx:book.live?periods.length-1:valued>=0?valued:periods.length-1
   picker.replaceChildren()
   for(let i=periods.length-1;i>=0;i--){
-    picker.add(new Option(date(i)+(periods[i].provisional||periods[i].closing==null?' · '+periodState(periods[i]):''),i))
+    const p=periods[i]
+    const state=p.history||p.provisional||p.closing==null?' · '+periodState(p):''
+    picker.add(new Option(p.live?'Actual':date(i)+state,i))
   }
   picker.value=end
   Object.assign(comparisonState,{asset:0,other:-1})
@@ -67,6 +83,12 @@ function selectPeriod(month){
   }
 }
 function periodState(p){
+  if(p.live) return 'Actual · Estimación'
+  if(p.history){
+    if(p.sealed) return p.provisional?'Cerrado con avisos':'Cerrado'
+    if(p.sealed===false) return 'Revisar cierre'
+    return p.closing==null?'Borrador':'Sin cerrar'
+  }
   if(p.oldest) return 'Estimación'
   return p.provisional?'Provisional':p.closing==null?'Borrador':'Cierre'
 }
@@ -75,7 +97,16 @@ function provisional(p){
   return p?.closing==null && p?.partial!=null && !p.missing.length && p.positions.length>0 &&
     p.issues.length>0 && p.issues.every(msg=>msg.startsWith('Importes distintos en el traspaso '))
 }
+function quoteDates(p){
+  const dates=p.funds.filter(f=>!f.closed&&f.date).map(f=>f.date).sort()
+  if(!dates.length) return 'Sin precios'
+  return 'VL '+localDay(dates[0])+(dates[0]===dates.at(-1)?'':' – '+localDay(dates.at(-1)))
+}
 function investmentLabel(p){
+  if(p.live){
+    const oldest=p.funds.filter(f=>!f.closed&&f.date).map(f=>f.date).sort()[0]
+    return oldest?'VL más antiguo · '+Math.round((Date.parse(p.asOf)-Date.parse(oldest))/86400000)+' días':'Sin precios'
+  }
   if(p.oldest) return 'VL más antiguo · '+localDay(p.oldest)
   return p.provisional?'Provisional · Revisar traspasos':coverageLabel(p)
 }
@@ -90,7 +121,7 @@ function bookStatus(){
 }
 function bookAlerts(){
   const p=current(), list=[]
-  if(p.missing.length) list.push([12,'Completar precios de cierre'])
+  if(p.missing.length) list.push([12,p.live?'Faltan precios':'Completar precios de cierre'])
   if(p.issues.length) list.push([2,'Traspasos pendientes de conciliar'])
   if(!hasCash(end)) list.push([8,'Indicar saldo de cuentas'])
   if(p.funds.some(x=>!x.closed&&fundClass(x)==='pendiente')) list.push([6,'Clasificar fondos'])
@@ -135,7 +166,7 @@ function bookRisk(t,withCash){
 }
 function bookTir(){
   const p=current()
-  const rows=ledger.ops.filter(r=>r.fecha_operacion.slice(0,7)<=p.month)
+  const rows=ledger.ops.filter(r=>p.live?r.fecha_operacion<=p.asOf:r.fecha_operacion.slice(0,7)<=p.month)
   const flows=rows.filter(r=>!r.traspaso_id||r.traspaso_id.startsWith('EXT-')).map(r=>[Date.parse(r.fecha_operacion),
     ['VENTA','DIVIDENDO','TRASPASO_SALIDA'].includes(r.tipo)?-Number(r.neto):Number(r.neto)])
   const [y,m]=p.month.split('-').map(Number)
@@ -143,8 +174,9 @@ function bookTir(){
   if(result.rate!=null) result.reason=(p.provisional?'Provisional · ':'')+'Anualizada desde la entrada'
   return result
 }
+const monthIndex=p=>Number(p.month.slice(0,4))*12+Number(p.month.slice(5))
 function bookGrowth(list){
-  if(!list.length||list.some(p=>p.rate==null)) return null
+  if(!list.length||list.some((p,i)=>p.rate==null||i&&monthIndex(p)!==monthIndex(list[i-1])+1)) return null
   const factors=acumular(list.map(p=>+p.rate/100))
   return factors?factors.at(-1)-1:null
 }
@@ -156,7 +188,7 @@ function wealthStrip(){
   return `<section class="quick wealth">
     ${summaryButton(partial?'Patrimonio provisional':'Patrimonio total',amount(partial?p.closing:total),label,'go(4)')}
     ${summaryButton(dot(0)+' Inversiones',amount(p.closing),investmentLabel(p),'go(1)')}
-    ${summaryButton(dot(2)+' Líquido en cuentas',amount(liquid(end)),hasCash(end)?'Ver saldos':'Introducir saldo →','go(8)')}
+    ${summaryButton(dot(2)+' Líquido en cuentas',amount(liquid(end)),latestBalance(end)?'Último saldo · '+monthLabel(latestBalance(end).slice(9)):hasCash(end)?'Ver saldos':'Introducir saldo →','go(8)')}
   </section>`
 }
 function bookHome(){
@@ -181,7 +213,8 @@ function bookAccounts(){
   const records=accountsAt(end)
   const summary=metrics([['Ahorros líquidos',amount(liquid(end)),hasCash(end)?'Saldo declarado':'Pendiente de indicar'],
     ...accountTypes.map(k=>[k,hasCash(end)?money(records.filter(x=>x.type===k).reduce((s,x)=>s+x.cents,0)/100):'—','Saldo al cierre'])],'wealth')
-  return summary+accountEditor(records)
+  const previous=latestBalance(end)
+  return summary+(previous?'<p class="footnote">Se muestran los saldos de '+monthLabel(previous.slice(9))+'. Al editar se guardará una copia para este mes.</p>':'')+accountEditor(records)
 }
 async function zeroCash(){
   if(!accountsAt(end).length&&await persistDemo(liquidKey(end),[])) render()
@@ -383,12 +416,15 @@ function bookChart(){
     return `<text y="${y(v)+4}">${axisMoney(v)}</text><path d="M65 ${y(v)}h${w}" stroke="#eee"/>`
   }).join('')
   const step=Math.max(1,Math.ceil(list.length/(w<390?3:6)))
-  const ticks=list.map((p,i)=>(list.length-1-i)%step?'':`<text x="${x(i)}" y="${h+37}" text-anchor="${list.length>1&&i===list.length-1?'end':'middle'}">${monthLabel(p.month).slice(0,3)} ${p.month.slice(2,4)}</text>`).join('')
+  const ticks=list.map((p,i)=>(list.length-1-i)%step?'':`<text x="${x(i)}" y="${h+37}" text-anchor="${list.length>1&&i===list.length-1?'end':'middle'}">${p.live?'Actual':monthLabel(p.month).slice(0,3)+' '+p.month.slice(2,4)}</text>`).join('')
   const lines=series.map((values,k)=>{
     const color=k?'#848493':'#992950'
-    const path=values.map((v,i)=>v==null?'':(values[i-1]==null?'M':'L')+x(i)+' '+y(v)).join(' ')
+    const n=values.length-1
+    const live=list[n].live&&values[n]!=null
+    const tail=live&&values[n-1]!=null?`<path d="M${x(n-1)} ${y(values[n-1])}L${x(n)} ${y(values[n])}" stroke="${color}" stroke-width="2" stroke-dasharray="4 4"/>`:''
+    const path=values.map((v,i)=>v==null||live&&i===n?'':(values[i-1]==null?'M':'L')+x(i)+' '+y(v)).join(' ')
     const dots=values.map((v,i)=>v==null||values[i-1]!=null&&values[i+1]!=null?'':`<circle cx="${x(i)}" cy="${y(v)}" r="3" fill="${color}"/>`).join('')
-    return `<path d="${path}" fill="none" stroke="${color}" stroke-width="${k?2:3}" stroke-dasharray="${k?'6 5':'none'}"/>${dots}`
+    return `<path d="${path}" fill="none" stroke="${color}" stroke-width="${k?2:3}" stroke-dasharray="${k?'6 5':'none'}"/>${tail}${dots}`
   }).reverse().join('')
   plot.innerHTML=`<svg font-size="11" fill="#71717a" aria-hidden="true">${grid}${ticks}${lines}</svg><div class="tip" hidden></div>`
   const tip=plot.querySelector('.tip')
@@ -436,3 +472,78 @@ function exportBook(format){
   setTimeout(()=>URL.revokeObjectURL(link.href),1000)
 }
 const bookViews=[bookHome,bookInvestments,bookMovements,bookReport,bookWealth,comparison,bookAllocation,bookRiskPage,bookAccounts,bookPlan,bookPerformance,bookCalendar,importPage]
+
+function valuationControls(){
+  const p=current()
+  if(!p.live&&!p.history) return ''
+  const note=p.live?'Último movimiento · '+localDay(p.lastMove)+' · '+quoteDates(p):
+    p.sealed?'Fotografía guardada · '+quoteDates(p):'Histórico · '+quoteDates(p)
+  const action=p.live?'<button onclick="reviewValuation(true)">Actualizar precios</button>':
+    p.sealed?'':'<button onclick="reviewValuation(false)">Cerrar mes</button>'
+  return `<div class="valuation"><span>${note}</span>${action}</div>`
+}
+
+let proposedPrices=''
+function reviewValuation(refresh){
+  const p=current(), dialog=$('dialog')
+  const active=p.funds.filter(f=>!f.closed)
+  const listPrices=items=>items.map(f=>`<li>${escapeName(f.name)} · ${localDay(f.date)} · ${f.price?f.price.replace('.',',')+' €':'Pendiente'} · ${escapeName(f.source||'')}</li>`).join('')
+  const saldos=store[liquidKey(end)]
+  const title=refresh?'Actualizar precios':'Cerrar '+date(end).toLowerCase()
+  const ready=!refresh&&saldos&&p.closing!=null&&!p.missing.length
+  const info=refresh?'Se consultarán los ISIN en Finect. Importa primero los movimientos nuevos. Los precios solo actualizan la vista Actual.':
+    'Revisa las operaciones del mes, el último VL de cada fondo y los saldos. Si corriges estos datos, tendrás que revisar el cierre.'
+  dialog.innerHTML=`<h2 id="detailTitle">${title}</h2><p>${info}</p>
+    <p>${refresh?'Último movimiento · '+localDay(p.lastMove):p.moves.length+' movimientos · Saldos '+amount(liquid(end))}</p>
+    <ul class="quote-list">${listPrices(active)}</ul>
+    ${!refresh&&p.issues.length?'<p>Hay traspasos pendientes. Los indicadores afectados seguirán siendo provisionales.</p>':''}
+    ${!refresh&&!saldos?'<button class="link" id="balance-link">Indicar saldo de cuentas →</button>':''}
+    ${!refresh&&p.missing.length?'<p>Faltan precios de este mes. Puedes consultarlos o importar el CSV de cierre.</p><button id="fetch-month">Buscar precios del mes</button>':''}
+    ${ready?'<label><input id="verify-month" type="checkbox"> Confirmo que los movimientos, los precios y los saldos corresponden al cierre del mes.</label>':''}
+    <p role="status"></p><div class="row"><button id="dismiss">Cancelar</button>
+    ${refresh||ready?'<button class="primary" id="apply-valuation">'+(refresh?'Consultar Finect':'Confirmar cierre')+'</button>':''}</div>`
+  dialog.querySelector('#dismiss').onclick=()=>dialog.close()
+  if(!refresh&&!saldos) dialog.querySelector('#balance-link').onclick=()=>{dialog.close();go(8)}
+  if(ready){
+    $('#apply-valuation').disabled=true
+    $('#verify-month').onchange=e=>$('#apply-valuation').disabled=!e.target.checked
+  }
+  const action=$('#apply-valuation')||$('#fetch-month')
+  if(action) action.onclick=async()=>{
+    const notice=dialog.querySelector('[role=status]')
+    const query=!ready
+    action.disabled=true
+    notice.textContent=query?'Consultando precios…':'Guardando cierre…'
+    try{
+      const payload={revision:ledger.revision,action:query?'quotes':'seal'}
+      if(!refresh) payload.month=p.month
+      if(ready) Object.assign(payload,{accountRevision:saldos.revision,reviewed:true})
+      const res=await fetch('api/fondos',{method:'POST',headers:{'Content-Type':'application/json','X-Demo':'1'},body:JSON.stringify(payload)})
+      if(!res.ok) throw Error()
+      const book=await res.json()
+      if(!dialog.open||!dialog.contains(action)||current()!==p) return
+      if(query&&!refresh){
+        const rows=book.candidates.filter(q=>p.missing.includes(q.isin)&&p.moves.every(r=>r.isin!==q.isin||r.fecha_operacion<=q.fecha_vl))
+        if(!rows.length){
+          notice.textContent='Sin precios válidos para este mes. Importa los VL de cierre en Importar CSV → Opciones avanzadas → Precios.'
+          return
+        }
+        proposedPrices=['fecha_vl;isin;precio;divisa;tipo;fuente',...rows.map(q=>[q.fecha_vl,q.isin,q.precio,'EUR','VL','Finect'].join(';'))].join('\n')
+        dialog.close()
+        go(12)
+        return
+      }
+      setBook(book,p.month)
+      render()
+      if(!refresh){dialog.close();return}
+      const {received,total}=book.refreshed
+      notice.textContent=received+' de '+total+' respuestas válidas. Se conserva el último precio conocido de cada fondo.'
+      dialog.querySelector('ul').innerHTML=listPrices(current().funds.filter(f=>!f.closed))
+      action.hidden=true
+      $('#dismiss').textContent='Volver'
+    }catch{
+      notice.textContent='No se ha podido confirmar la operación. Recarga para comprobar los datos.'
+    }finally{action.disabled=false}
+  }
+  dialog.showModal()
+}
