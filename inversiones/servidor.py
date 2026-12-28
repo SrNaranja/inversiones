@@ -178,26 +178,59 @@ def ha_storage(directory):
     db=directory/'inversiones.sqlite3'
     marker=directory/'.inversiones-inicializada'
     if not db.exists():
-        if marker.exists() or options.get('inicializar') is not True or any(directory.glob('inversiones*.sqlite3*')):
-            raise ValueError('Falta la base. Restaura la copia o habilita inicializar solo en la primera instalación.')
+        if marker.exists() or any(directory.glob('inversiones*.sqlite3*')):
+            raise ValueError('Falta la base de una instalación existente. Restaura una copia compatible.')
         prepare(db,create=True)
     else:
         prepare(db)
     if not marker.exists():
         marker.touch(mode=0o600,exist_ok=False)
-    return db,user,options.get('datos_personales') is True
+    prepare_personal(db)
+    return db,user,True
+
+
+def prepare_personal(db):
+    """Transición única desde las betas con datos XX. No toca carteras privadas."""
+    with contextlib.closing(open_existing(db)) as conn, conn:
+        conn.execute('BEGIN IMMEDIATE')
+        if conn.execute("SELECT 1 FROM settings WHERE key='private_start'").fetchone():
+            return
+        for key, in conn.execute("SELECT key FROM settings UNION SELECT key FROM revisions"):
+            if not (key=='plan' or key.startswith(('accounts/','sample-','class/XX','liquid/'))):
+                raise ValueError('Ajustes desconocidos. Se conserva la base sin cambios.')
+        for body, in conn.execute('SELECT body FROM fund_batches'):
+            book=json.loads(body)
+            for kind in ('mov','vl','fiscal','extra'):
+                if any(not re.fullmatch('XX[A-Z0-9]{10}',x['row']['isin']) for x in book.get(kind,[])):
+                    raise ValueError('Histórico sin identificar. Se conserva la base sin cambios.')
+        populated=conn.execute("""SELECT EXISTS(SELECT 1 FROM fund_batches)
+            OR EXISTS(SELECT 1 FROM settings WHERE key!='plan')
+            OR EXISTS(SELECT 1 FROM revisions WHERE key!='plan')""").fetchone()[0]
+        if populated:
+            if shutil.disk_usage(db.parent).free < 3*db.stat().st_size+1024**2:
+                raise ValueError('Espacio insuficiente para respaldar las pruebas.')
+            target=db.with_suffix('.pruebas.sqlite3')
+            index=1
+            while target.exists():
+                target=db.with_suffix(f'.pruebas.{index}.sqlite3')
+                index+=1
+            with contextlib.closing(open_existing(db)) as reader:
+                backup(reader,target)
+            conn.execute('DELETE FROM fund_closings')
+            conn.execute('DELETE FROM fund_batches')
+            conn.execute("DELETE FROM revisions WHERE key!='plan'")
+            conn.execute("DELETE FROM settings WHERE key!='plan'")
+        conn.execute("INSERT INTO settings VALUES('private_start','0',1)")
+        check_db(conn)
 
 
 def check_mode(path,private):
     with contextlib.closing(open_existing(path)) as conn:
         started=conn.execute("SELECT 1 FROM settings WHERE key='private_start'").fetchone()
         if started and not private:
-            raise ValueError('Cartera privada. Activa datos_personales en Home Assistant.')
+            raise ValueError('La cartera privada requiere Ingress.')
         if private and not started:
-            revision=conn.execute('SELECT max(id) FROM fund_batches').fetchone()[0]
-            if importador.active_batch(conn,revision) or any(json.loads(row[0]) for row in
-                    conn.execute("SELECT body FROM settings WHERE key LIKE 'liquid/%'")):
-                raise ValueError('Hay pruebas activas. Desactiva datos_personales, haz una copia, quita los saldos de prueba y revierte los lotes.')
+            raise ValueError('Falta preparar la cartera privada.')
 
 
 class Handler(BaseHTTPRequestHandler):

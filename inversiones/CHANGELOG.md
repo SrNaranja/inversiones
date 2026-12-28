@@ -1,3 +1,9 @@
+# 0.11.0-beta.4
+
+- Actualiza con copia previa. Se conserva el usuario y cualquier cartera privada existente. Los lotes y saldos de prueba anteriores se respaldan antes de dejar vacía la cartera. Sin configuración adicional.
+- **Importar CSV → Elegir archivo** admite históricos de varios meses y archivos mensuales. Revisa los avisos antes de confirmar.
+- La demo permanece separada. Consulta Documentación para recuperar la versión anterior desde la copia de Home Assistant.
+
 # 0.11.0-beta.3
 
 - Versión visible en la cabecera y en la demo. Gráfica de resumen sin cambios.

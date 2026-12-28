@@ -44,16 +44,16 @@ async function startImports(){
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M12 16V3m-5 5 5-5 5 5M3 15v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4"/>
         </svg>
-        <h2>Arrastra aquí el archivo mensual</h2>
-        <small>Un CSV de operaciones y cierres · Hasta 1 MB</small>
+        <h2>${personal?'Arrastra aquí tu CSV':'Arrastra aquí el archivo mensual'}</h2>
+        <small>${personal?'Histórico completo o un solo mes':'Un CSV de operaciones y cierres'} · Hasta 1 MB</small>
         <input hidden type="file" id="monthly-file" accept=".csv,text/csv">
         <div><button class="primary" id="choose">Elegir archivo</button>
         ${personal?'':'<button id="monthly-example">Probar con un ejemplo</button>'}</div>
       </div>
-      <aside><h2>Cómo importar el mes</h2>
-        <ol><li>Pide el CSV a Dot o a tu hilo de finanzas.</li><li>Abre el archivo aquí para ver las operaciones.</li><li>Confirma los datos nuevos.</li></ol>
+      <aside><h2>${personal?'Cómo importar':'Cómo importar el mes'}</h2>
+        <ol><li>${personal?'Elige el histórico o el CSV mensual.':'Pide el CSV a Dot o a tu hilo de finanzas.'}</li><li>Revisa las operaciones y los avisos.</li><li>Confirma los datos nuevos.</li></ol>
         <a href="Instrucciones-Dot.txt" download>Instrucciones comunes ↓</a>
-        <a href="${dotFile}" download>Ejemplo de CSV ↓</a>
+        ${personal?'':'<a href="'+dotFile+'" download>Ejemplo de CSV ↓</a>'}
         ${!personal&&!book.counts.mov&&!book.counts.vl&&!book.counts.fiscal?'<div><button class="link" id="long-example">Probar 3 años con precios y cuentas →</button></div>':'<div><button class="link" onclick="switchMode(true)">Explorar tres años sin guardar →</button></div>'}
       </aside>
     </div>
@@ -90,7 +90,7 @@ async function startImports(){
     reset()
     busy=true
     root.inert=true
-    let value, filename
+    let value, filename, historyFile=false
     try{
       if(files){
         if(files.length!==1||!files[0].name.toLowerCase().endsWith('.csv')){
@@ -117,11 +117,12 @@ async function startImports(){
       if(!data.length) throw Error('El archivo no contiene movimientos.')
       const dates=data.map(s=>s.match(/^"?(\d{4}-\d{2})-\d{2}"?;/)?.[1])
       const month=dates[0]
-      if(!month||dates.some(m=>m!==month)){
+      historyFile=personal&&dates.some(m=>m!==month)
+      if(!month||(!personal&&dates.some(m=>m!==month))){
         throw Error('Elige un solo mes con fechas AAAA-MM-DD. Para un histórico de varios meses, usa Opciones avanzadas.')
       }
       const expected=filename.match(/^MyInvestor-(\d{4}-\d{2})\.csv$/i)?.[1]
-      if(expected&&expected!==month) throw Error('Las fechas de operación no coinciden con el mes del archivo. Pide al asistente que lo revise.')
+      if(expected&&(expected!==month||historyFile)) throw Error('Las fechas de operación no coinciden con el mes del archivo. Pide al asistente que lo revise.')
       validateIds('mov',value)
     }catch(err){
       alertUser(err.message)
@@ -130,7 +131,7 @@ async function startImports(){
       busy=false
       root.inert=false
     }
-    await run('import',value)
+    await run('import',value,historyFile)
   }
   function validateIds(k,value,attached=''){
     if(personal) return // El servidor valida el ISIN y los alias de las series privadas.
@@ -275,7 +276,7 @@ async function startImports(){
     if(!Object.keys(files).length) throw Error('Carga el ejemplo o añade algún CSV.')
     return {files,es:find('#spanish').checked,attached:files.fiscal?attached:''}
   }
-  async function run(action,monthly=null){
+  async function run(action,monthly=null,historyFile=false){
     if(busy) return
     busy=true
     root.inert=true
@@ -295,10 +296,10 @@ async function startImports(){
         find('#csv-saved').scrollIntoView({block:'nearest'})
       }else{
         reset()
-        pending={revision:book.revision,action,...(monthly?{monthly:true,files:{mov:monthly}}:action==='import'?inputData():{})}
+        pending={revision:book.revision,action,...(monthly?{monthly:!historyFile,files:{mov:monthly}}:action==='import'?inputData():{})}
         if(new Blob([JSON.stringify(pending)]).size>1048000) throw Error('El lote completo debe ocupar menos de 1 MB.')
         draft=await request(pending)
-        if(monthly) monthlyReview()
+        if(monthly&&!historyFile) monthlyReview()
         else review()
         find('#review').scrollIntoView({block:'start'})
       }

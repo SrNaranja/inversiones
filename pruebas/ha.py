@@ -27,29 +27,20 @@ def history(folder):
     options.write_text('{}')
     blocked(folder)
     options.write_text(json.dumps(dict(usuario_id=USER)))
-    blocked(folder)
-    options.write_text(json.dumps(dict(usuario_id=USER,inicializar=True)))
     db,user,private=servidor.ha_storage(folder)
-    assert not private
-    assert user==USER and servidor.funds(db)['revision']==0
+    assert private and user==USER and servidor.funds(db,private=True)['revision']==0
+    assert not db.with_suffix('.pruebas.sqlite3').exists()
+    db.rename(folder/'retirada')
+    blocked(folder)
+    # Instalación anterior sin la marca de cartera privada.
+    servidor.prepare(db,True)
     first=confirm(db,importador.examples())
     with closing(servidor.open_existing(db)) as conn:
         conn.execute('PRAGMA user_version=4')
     options.write_text(json.dumps(dict(usuario_id=USER,inicializar=False)))
-    for _ in range(3):
-        assert servidor.ha_storage(folder)==(db,USER,False)
-        assert servidor.funds(db)==first
+    servidor.prepare(db)
+    assert servidor.funds(db)==first
     assert db.with_suffix('.v4.sqlite3').is_file()
-    other=folder/'restaurada'
-    other.mkdir()
-    (other/'options.json').write_bytes(options.read_bytes())
-    with closing(servidor.open_existing(db)) as conn:
-        servidor.backup(conn,other/db.name)
-    restored,user,_=servidor.ha_storage(other)
-    assert servidor.funds(restored)==first
-    restored.rename(other/'retirada')
-    (other/'options.json').write_text(json.dumps(dict(usuario_id=USER,inicializar=True)))
-    blocked(other)
     return db,user
 
 
@@ -71,7 +62,13 @@ def private_import(page,base):
     upload(csv.replace('ZZTEST000012','ZZTEST000013'))
     assert 'ISIN inválido' in page.inner_text('#review') and not page.locator('#confirm').count()
     page.click('#back')
-    upload(csv)
+    history=csv.replace('2024-03-04','2024-02-04').replace('2024-03-05','2024-02-05')
+    page.set_input_files('#monthly-file',dict(name='historico.csv',mimeType='text/csv',buffer=history.encode()))
+    page.wait_for_selector('#confirm')
+    assert 'Vista previa del lote' in page.inner_text('#review')
+    assert not page.locator('#advanced').evaluate('el=>el.open')
+    if page.locator('#reviewed').count():
+        page.check('#reviewed')
     page.click('#confirm')
     page.click('#csv-saved .link')
     assert '470,00' in page.inner_text('.wealth')
@@ -141,19 +138,28 @@ def private_history(folder):
     rows=[dict(id=1,type='Ahorro',name='Cuenta prueba',cents=150000)]
     update=dict(key='liquid/2024-03',data=rows,revision=0)
     servidor.state(db,update)
-    request=dict(action='undo',revision=1)
-    token=servidor.funds(db,request)['token']
-    servidor.funds(db,dict(request,confirm=token,reviewed=True))
-    denied(True)
-    servidor.state(db,dict(update,data=[],revision=1))
+    original=servidor.funds(db)
+    with patch.object(servidor,'backup',side_effect=OSError('Sin espacio')):
+        try:
+            servidor.ha_storage(folder)
+        except OSError:
+            pass
+        else:
+            raise AssertionError('No se detuvo al fallar la copia')
+    assert servidor.funds(db)==original and servidor.state(db)[update['key']]['data']==rows
     options=folder/'options.json'
-    options.write_text(json.dumps(dict(usuario_id=user,datos_personales=True,inicializar=False)))
-    assert servidor.ha_storage(folder)==(db,user,True)
-    test=dict(action='import',revision=2,files=importador.examples())
+    for _ in range(2):
+        assert servidor.ha_storage(folder)==(db,user,True)
+        assert not servidor.funds(db,private=True)['periods']
+    archive=db.with_suffix('.pruebas.sqlite3')
+    assert list(folder.glob('*.pruebas*.sqlite3'))==[archive]
+    assert servidor.funds(archive)==original and servidor.state(archive)[update['key']]['data']==rows
+    test=dict(action='import',revision=0,files=importador.examples())
     assert not servidor.funds(db,test,private=True)['canSave']
     ingress(db,user,True)
     denied(False)
     data=servidor.funds(db,private=True)
+    assert len(data['periods'])==2
     assert len(data['history'])==1 and len(data['extra'])==5
     assert not servidor.state(db,private=True)
     servidor.state(db,dict(update,key='personal/2024-03'),private=True)

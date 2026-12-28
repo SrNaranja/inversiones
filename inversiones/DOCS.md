@@ -1,13 +1,22 @@
 # Inversiones · beta para HAOS
 
-La beta arranca en pruebas con una base vacía. Mantén datos_personales desactivado durante la actualización y las pruebas de recuperación. La versión aparece junto al título, también en la demo.
+La aplicación abre la cartera privada del usuario autorizado. **Ver demo** carga tres años de datos ficticios en memoria.
 
-## Primer ensayo en un HAOS desechable
+## Actualización desde betas anteriores
 
-1. Cuando esté disponible el repositorio aprobado, añádelo en la tienda de aplicaciones e instala Inversiones. La compilación necesita la imagen Python 3.13 Alpine. Arquitecturas previstas amd64 y aarch64.
-2. En la configuración de la aplicación, indica en `usuario_id` el identificador del usuario autorizado de Home Assistant (32 caracteres hexadecimales en minúscula). Activa `inicializar` solo para el primer arranque en una instalación vacía. Guarda e inicia.
-3. Abre la interfaz desde Home Assistant. Desactiva `inicializar`, guarda y reinicia. Comprueba que otro usuario recibe una denegación incluso al solicitar la API o descargar un ejemplo.
-4. Importa únicamente el ejemplo ficticio. Anota el cierre y verifica que se conserva tras dos reinicios.
+Mantén la copia previa de Home Assistant al pulsar **Actualizar**. No hace falta reinstalar, quitar cuentas, revertir lotes ni cambiar opciones. Al arrancar, una cartera personal ya creada conserva su histórico y ajustes. Si usabas la cartera de pruebas, la aplicación comprueba la copia SQLite en `/data/inversiones.pruebas.sqlite3` antes de retirar los lotes y saldos de prueba de la vista normal. El plan se conserva. Si el nombre ya existe, se añade un número. Si falla la copia o se detectan datos sin identificar, el arranque se detiene. Consulta Registro.
+
+El respaldo local permanece dentro de los datos de la aplicación. Conserva además una copia externa de Home Assistant. Para volver a consultar el estado de prueba anterior, restaura la copia previa con la versión anterior en una instancia aislada.
+
+## Primera instalación
+
+Instala Inversiones desde la tienda de aplicaciones con el repositorio https://github.com/SrNaranja/inversiones. En Configuración indica en `usuario_id` el identificador de usuario de Home Assistant (32 caracteres hexadecimales en minúscula). Guarda e inicia. La base se crea vacía automáticamente solo en una instalación nueva.
+
+## Importar
+
+Abre **Importar CSV → Elegir archivo**. Selecciona un histórico o un mes en el formato de 17 columnas de las instrucciones de Dot. Revisa la vista previa y confirma solo si los movimientos y avisos cuadran. Los históricos pueden incluir varios meses. Reserva los nombres MyInvestor-AAAA-MM.csv para un único mes. Para precios en archivo separado o datos fiscales utiliza Opciones avanzadas.
+
+La aplicación valida el formato y el dígito de control del ISIN. Contrasta los importes con tus justificantes. Solo se calculan posiciones de fondos en euros. Las otras series de cierre se archivan aparte. Los índices de comparación siguen simulados. Sin precios de cierre pueden quedar valoraciones pendientes. Evita datos del titular o números de cuenta. Protege los CSV, informes y copias.
 
 El servidor solo admite en modo HA solicitudes de Supervisor desde 172.30.32.2 con una única cabecera X-Remote-User-Id coincidente. Ingress elimina el prefijo variable. El puerto 8099 queda dentro de la red de aplicaciones. Si falla el acceso, comprueba el identificador y la compatibilidad de Supervisor con esa cabecera. Mantén las restricciones.
 
@@ -29,15 +38,7 @@ La web independiente sigue arrancando desde la raíz con las instrucciones del R
 
 ## Comprobar la recuperación antes de usar datos personales
 
-1. Con datos ficticios, anota las operaciones, el cierre y los saldos. Confirma la versión y comprueba que otro usuario no puede abrir el panel.
+1. En una instalación de ensayo con registros sintéticos compatibles con el modo privado, anota las operaciones, el cierre y los saldos. Confirma la versión y comprueba que otro usuario no puede abrir el panel.
 2. Detén Inversiones para obtener una copia en reposo. En Ajustes → Sistema → Copias de seguridad crea una copia que incluya Inversiones y sus datos. Comprueba el destino, la fecha y el acceso a la clave de recuperación. Vuelve a iniciar la aplicación.
-3. En una instancia HAOS desechable y aislada restaura únicamente Inversiones desde esa copia. Utiliza el mismo repositorio y versión. Si cambia el usuario, configura su identificador de prueba antes del arranque. Deja inicializar desactivado. Evita restaurar encima de tu instalación habitual.
+3. En una instancia HAOS desechable y aislada restaura únicamente Inversiones desde esa copia. Utiliza el mismo repositorio y versión. Si cambia el usuario, configura su identificador de prueba antes del arranque. Evita restaurar encima de tu instalación habitual.
 4. Abre el panel y compara el cierre, los movimientos y las cuentas. Reinicia y repite. Detente si hay discrepancias. La prueba en Docker no cubre la recuperación con Supervisor.
-
-## Activar la cartera privada tras verificar la copia
-
-La actualización conserva las pruebas. Para pasar voluntariamente a datos personales, guarda primero una copia recuperable. En modo de pruebas quita los saldos ficticios de cada mes desde Patrimonio → Cuentas → Editar → Quitar del mes. Después revierte los lotes de prueba, del último al primero, desde Importar CSV. Revisa cada confirmación. Se conserva el historial de reversiones en SQLite. El plan configurado se mantiene.
-
-Activa **datos_personales** en la configuración de Inversiones, guarda y reinicia. Si quedan pruebas activas, la aplicación se detendrá. Desactiva la opción y revisa el registro. Una vez confirmado el primer lote privado, mantén la opción activada. Para demostrar la aplicación usa **Ver demo**. No vuelvas a instalar una versión anterior sobre la base privada.
-
-Comprueba que ves **Cartera privada**. Usa el CSV de 17 columnas de las instrucciones de Dot. Para varios meses utiliza Opciones avanzadas. La aplicación valida la estructura y el dígito de control del ISIN, sin verificar la existencia del instrumento ni cotejar importes con el banco. Solo se calculan posiciones de fondos en euros. Las otras series de cierre se archivan aparte. Los índices de comparación siguen simulados. No incluyas identificadores bancarios ni datos del titular. El archivo, los informes exportados y las copias contienen información sensible.

@@ -1,3 +1,9 @@
+# Inversiones · 0.11.0-beta.4
+
+- HAOS abre siempre la cartera privada y conserva usuario_id. La primera transición desde una base de pruebas comprueba los identificadores XX y respalda la base antes de retirar lotes y saldos en una transacción. Las carteras privadas existentes conservan los datos. El ejemplo temporal no cambia.
+- El selector principal acepta archivos históricos y mensuales. Se mantienen vista previa, revisión de avisos y confirmación. Sin cambios en el motor financiero.
+- Cloud con datos ficticios. Pasan portabilidad, ha, mensual e importar_web, incluido fallo simulado de respaldo. Docker amd64 desde beta 3 conserva el histórico privado sintético tras dos arranques y recupera las pruebas desde el respaldo. Imagen arm64 construida. Pendiente comprobar actualización y restauración en HAOS. El usuario confirmó la restricción de acceso en beta 3.
+
 # Inversiones · 0.11.0-beta.3
 
 - El usuario confirma en HAOS la actualización a beta 2, la conservación de los saldos y el regreso desde la demo. Beta 3 muestra la versión de config.yaml, admite ISIN verificados por dígito de control bajo Ingress y bloquea la mezcla con lotes y saldos de prueba activos. Tras confirmar el primer lote privado se requiere datos_personales. La web independiente sigue restringida a pruebas.
