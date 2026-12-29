@@ -67,7 +67,7 @@ def restore(p,folder):
         p.goto(url.split('#')[0])
         p.wait_for_selector('.dashboard')
         assert '1.238,00' in p.inner_text('.wealth')
-        assert '48,00' in p.inner_text('.performance')
+        assert '128,00' in p.inner_text('.performance')
         assert 'Saldo pendiente' in p.inner_text('#statusLine')
         p.locator('.wealth button').last.click()
         p.get_by_text('+ Añadir cuenta').click()
@@ -94,7 +94,7 @@ def restore(p,folder):
         p.check('#reviewed')
         p.click('#confirm')
         p.click('#csv-saved .link')
-        assert '1.494,50' in p.inner_text('.wealth') and '54,00' in p.inner_text('.performance')
+        assert '1.494,50' in p.inner_text('.wealth') and '134,00' in p.inner_text('.performance')
         p.evaluate('go(3)')
         report=p.inner_text('pre')
         assert '1.244,00' in report and '134,00' in report and '1.494,50' in report
@@ -126,6 +126,20 @@ def long_example(p,url):
     assert p.locator('.date option').count()==36
     assert '26.280,45' in p.inner_text('.wealth') and '35.530,45' in p.inner_text('.wealth')
     assert p.locator('.quick-link').nth(6).locator('b').inner_text()!='—'
+    original=p.inner_text('.wealth')
+    scope=p.locator('.analysis-window')
+    scope.get_by_role('button',name='3M',exact=True).click()
+    assert p.evaluate('windowFor().list.length')==3
+    assert 'Efectiva' in p.inner_text('.performance')
+    year=p.evaluate('ledger.periods[12].month.slice(0,4)')
+    scope.locator('select').select_option(year)
+    assert p.evaluate('windowFor().list.every(x=>x.month.startsWith(analysisMode))')
+    assert p.inner_text('.wealth')==original
+    scope.locator('select').select_option('custom')
+    scope.get_by_label('Desde').select_option(index=15)
+    scope.get_by_label('Hasta').select_option(index=17)
+    assert p.evaluate('windowFor().list.length')==3
+    scope.get_by_role('button',name='12M',exact=True).click()
     for width in [390,768,1440]:
         p.set_viewport_size(dict(width=width,height=850))
         for i in [*range(12),0]:
@@ -143,14 +157,14 @@ def long_example(p,url):
                 assert p.locator('tbody tr').count()==3
     p.evaluate('go(1)')
     p.click('.kpi-guide > summary')
-    assert 'venta' in p.inner_text('.kpi-guide')
+    assert 'Periodo de análisis' in p.inner_text('.kpi-guide')
     assert 'Plusvalía latente' in p.inner_text('thead')
     p.locator('tbody button').first.click()
     assert 'Coste medio' in p.inner_text('dialog[open]')
     assert 'Anualizada' in p.inner_text('thead') and 'TIR personal' in p.inner_text('thead')
     assert p.locator('dialog .rate-track').count()==2 and ' pp' in p.inner_text('dialog[open]')
     for period in ('3M','6M','1A','3A','Inicio'):
-        p.locator('#fund-plot').get_by_role('button',name=period,exact=True).click()
+        p.locator('dialog .analysis-window').get_by_role('button',name=period,exact=True).click()
         assert p.locator('#fund-plot svg').count()==1
     p.click('.compare-now')
     p.select_option('[data-control=benchmark]','2')
@@ -285,6 +299,19 @@ def tir_con_cobros(p):
         ledger.ops.pop()
         end=4
         check(fundReturns({...f,date:'2026-05-31'}).tir===null,'menos de un año')
+        const holding=(price,date)=>({...f,units:'10',price:String(price),date,value:String(price*10)})
+        const base=holding(10,'2026-07-31'),final=holding(10.5,'2026-10-30')
+        ledger={ops:[{isin:f.isin,tipo:'COMPRA',fecha_operacion:'2025-01-01',neto:'75',precio:'7.5',participaciones:'10'}],
+          periods:[base,holding(10,'2026-08-31'),holding(10,'2026-09-30'),final].map(x=>({
+            month:x.date.slice(0,7),funds:[x],capital:'75',closing:x.value}))}
+        end=3
+        const short=windowFor('3'),result=fundReturns(final,short)
+        check(result.effective&&near(result.tir,.05)&&near(result.annual,.05)&&result.gap===0&&result.profit===5,'tres meses sin movimientos')
+        const stats=periodStats(short)
+        check(stats.profit===5&&stats.net===0&&near(stats.tir.rate,.05),'saldo inicial del periodo')
+        check(near(resultadoTir([[0,100],[45*day,110]],90*day,242,true).rate,.21),'tasa efectiva con aportación')
+        base.price=null
+        check(fundReturns(final,short).gap===null,'sin VL inicial')
         const row=(fecha_operacion,tipo,neto,traspaso_id='')=>({fecha_operacion,tipo,neto,traspaso_id})
         end=0
         ledger={periods:[{month:'2023-12',closing:'60'}],ops:[

@@ -87,7 +87,7 @@ def private_import(page,base):
     assert page.inner_text('.date option:first-child')=='Actual'
     assert '821,00' in page.inner_text('.wealth'),page.inner_text('.wealth')
     assert page.inner_text('.summary-donut strong')=='—'
-    assert 'TIR en MyInvestor' in page.inner_text('.performance')
+    assert 'TIR personal' in page.inner_text('.performance')
     page.reload()
     page.wait_for_selector('.dashboard')
     assert page.evaluate('current().live')

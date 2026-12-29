@@ -67,7 +67,7 @@ function raicesTir(terms,limit,depth=0){
 }
 
 // Convención de entrada mantenida para la maqueta. Desembolsos positivos y cobros negativos.
-function resultadoTir(flows,close,value){
+function resultadoTir(flows,close,value,periodo=false){
   const unavailable=reason=>({rate:null,reason})
   if(!Number.isFinite(close)||!Number.isFinite(value)||value<0) return unavailable('Falta valoración')
   const dates=new Map()
@@ -78,8 +78,11 @@ function resultadoTir(flows,close,value){
   const cash=[...dates].filter(([,v])=>v!==0).sort((a,b)=>a[0]-b[0])
   if(!cash.length||cash[0][1]>=0) return unavailable('Sin desembolso inicial')
   const year=365*86400000
-  if(cash.at(-1)[0]-cash[0][0]<year) return unavailable('Menos de 365 días')
-  const terms=cash.map(([day,v])=>[(day-cash[0][0])/year,v])
+  const span=cash.at(-1)[0]-cash[0][0]
+  if(periodo&&span<=0) return unavailable('Sin intervalo de inversión')
+  const effective=periodo&&span<year
+  if(!periodo&&span<year) return unavailable('Menos de 365 días')
+  const terms=cash.map(([day,v])=>[(day-cash[0][0])/(effective?span:year),v])
   // A esta distancia el término extremo domina incluso con flujos separados por un solo día.
   const roots=raicesTir(terms,year/86400000*100)
   if(!roots) return unavailable('Demasiados cambios de signo')
@@ -87,7 +90,7 @@ function resultadoTir(flows,close,value){
   if(roots.length>1) return unavailable('Varias TIR posibles')
   const rate=Math.expm1(-roots[0])
   if(!Number.isFinite(rate)||rate<=-1) return unavailable('Fuera de rango')
-  return {rate,reason:'Anualizada desde el inicio'}
+  return {rate,effective,reason:effective?'Efectiva del periodo':periodo?'Anualizada':'Anualizada desde el inicio'}
 }
 function tirPersonal(compras,cierre,importe){
   return resultadoTir(compras,cierre,importe).rate
@@ -113,12 +116,13 @@ function volatilidad(tasas){
 }
 
 // Mismo intervalo que la TIR del fondo. Sin interpolar VL ni inventar repartos.
-function retornoProducto(ops,precios,final,fin){
+function retornoProducto(ops,precios,final,fin,periodo=false){
   const falta=note=>({annual:null,note})
   const inicio=ops[0]?.fecha_operacion
   if(!inicio||!fin||!(final>0)) return falta('Falta el valor liquidativo final')
   const dias=(Date.parse(fin)-Date.parse(inicio))/86400000
-  if(!(dias>=365)) return falta('Menos de 365 días')
+  if(!(dias>0)) return falta('Sin intervalo de inversión')
+  if(!periodo&&dias<365) return falta('Menos de 365 días')
   const entradas=ops.filter(r=>r.fecha_operacion===inicio&&['COMPRA','TRASPASO_ENTRADA'].includes(r.tipo))
   const inicial=precios.get(inicio)??Number(entradas[0]?.precio)
   if(!(inicial>0)||(!precios.has(inicio)&&entradas.some(r=>Number(r.precio)!==inicial)))
@@ -135,7 +139,7 @@ function retornoProducto(ops,precios,final,fin){
     }else if(['COMPRA','TRASPASO_ENTRADA'].includes(r.tipo)) unidades+=Number(r.participaciones)
     else if(['VENTA','TRASPASO_SALIDA'].includes(r.tipo)) unidades-=Number(r.participaciones)
   }
-  const annual=anualizar(factor,12*dias/365)
+  const annual=dias<365?factor-1:anualizar(factor,12*dias/365)
   if(!Number.isFinite(annual)) return falta('Rendimiento fuera de rango')
   return {annual,note:(precios.has(inicio)?'VL inicial':'Precio de entrada')+(repartos?' · Dividendos brutos reinvertidos':' · Sin dividendos registrados')}
 }

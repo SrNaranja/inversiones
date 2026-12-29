@@ -1,3 +1,9 @@
+# Inversiones · 0.11.0-beta.13
+
+- Resumen y Rentabilidad comparten periodo de análisis. El selector de valoración fija el límite y la foto patrimonial. 12M incluye el mes seleccionado. YTD empieza en enero. Los intervalos personalizados se eligen por meses.
+- La ficha de cada fondo hereda el periodo y permite cambiarlo localmente. Usa el cierre previo como apertura, calcula el beneficio y compara las tasas del intervalo. Por debajo de 365 días se muestran tasas efectivas.
+- Pruebas de portabilidad, libro y HA simulado superadas con datos ficticios. Comprobados tres meses sin flujos, aportación intermedia y apertura ausente. Pendiente validar en HAOS físico.
+
 # Inversiones · 0.11.0-beta.12
 
 - TIR personal destacada, anualizada del fondo por precios y diferencia en puntos porcentuales. La ficha compara ambas tasas hasta el último VL o la salida. Se conserva la curva mensual enlazada.

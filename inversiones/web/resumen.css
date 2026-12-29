@@ -227,3 +227,10 @@ dialog [role=status].negative{color:#ae3243}
 .rate-track span{position:absolute;height:100%;background:var(--wine);border-radius:4px}
 .rate-track~.rate-track span{background:#357d80}
 .rate-track i{position:absolute;height:13px;top:-2px;border-left:1px solid #554b51}
+.analysis-window{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;margin:12px 0}
+.analysis-window .ranges{display:flex;flex-wrap:wrap}
+.analysis-window small{color:#655e64;font-size:12px;margin-left:auto}
+.analysis-window select{max-width:100%;font-size:13px;padding:7px}
+.analysis-window button:disabled{opacity:.45}
+dialog .analysis-window small{width:100%}
+dialog .analysis-window button{padding:6px 8px}
