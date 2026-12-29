@@ -348,6 +348,12 @@ def tir_con_cobros(p):
         check(accountsAt(2)[0].estimated&&cash(2)===3,'interpolado')
         ledger.balances.set('2001-04',[account(200)])
         check(!accountsAt(2)[0].estimated&&cash(2)===2,'saldo real')
+        check(fundClass({asset:'ETC',name:'Oro físico'})==='oro','oro')
+        check(fundClass({asset:'ETP',name:'Bitcoin en euros'})==='cripto','cripto')
+        check(fundClass({asset:'ACCION',name:'Gold Mining'})==='variable','empresa minera')
+        const statsGroup=groupStats([{invested:'100',value:'150'},{invested:'400',value:'400'}])
+        check(statsGroup.latentRate===10&&statsGroup.latent===50,'rentabilidad sobre coste conjunto')
+        check(groupStats([{invested:'20',value:null}]).latentRate===null,'grupo sin precio')
         check(inferredClass('Fondo Equity')==='variable'&&inferredClass('Crédit Short EUR')==='fija','clases')
         check(inferredClass('Mixto Equity')==='pendiente'&&inferredClass('Desconocido')==='pendiente','ambiguos')
       }finally{ledger=previous;end=original}

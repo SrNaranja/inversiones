@@ -172,11 +172,37 @@ def private_import(page,base):
     page.wait_for_selector('#csv-saved')
     page.evaluate("selectPeriod('2024-04');go(1)")
     assert page.evaluate('cash(end)')==200
+    groups=page.locator('.asset-block summary')
+    assert groups.count()==3
+    assert '110,00' in groups.nth(1).inner_text() and '10,00 %' in groups.nth(1).inner_text()
+    assert '60,00' in groups.nth(2).inner_text() and '20,00 %' in groups.nth(2).inner_text()
+    groups.first.click()
+    assert page.locator('.asset-block[open]').count()==2
     page.get_by_label('Seleccionar Gestionada').check()
     page.get_by_label('Seleccionar Cotizado').check()
     assert '170,00' in page.inner_text('.kpi-cards')
     page.get_by_role('button',name='Gestionada',exact=True).click()
     assert 'Cartera agregada' in page.inner_text('dialog[open]')
+    page.keyboard.press('Escape')
+    page.evaluate('go(6)')
+    switches=page.locator('.asset-switch button')
+    assert page.locator('.asset-switch [aria-pressed=true]').count()==3
+    switches.nth(0).click()
+    assert page.locator('tbody tr').count()==2
+    assert '170,00' in page.inner_text('.quick-charts')
+    switches.nth(1).click()
+    assert page.locator('tbody tr').count()==1
+    assert '60,00' in page.inner_text('.quick-charts')
+    page.get_by_label('Clase de Cotizado').select_option('oro')
+    page.wait_for_function("store['class/ZZTEST000038']?.data==='oro'")
+    assert 'Oro' in page.inner_text('.summary-mix') and '100,00 %' in page.inner_text('.summary-mix')
+    page.get_by_label('Clase de Cotizado').select_option('cripto')
+    page.wait_for_function("store['class/ZZTEST000038']?.data==='cripto'")
+    assert 'Criptoactivos' in page.inner_text('.summary-mix')
+    assert page.evaluate('distributionFor(end).total')>170
+    switches.nth(0).click()
+    switches.nth(1).click()
+    assert page.locator('.asset-switch [aria-pressed=true]').count()==3
 
 
 def ingress(db,user,private=False):
@@ -259,7 +285,7 @@ def private_history(folder):
     assert len(data['periods'])==3
     assert len(data['history'])==2 and len(data['extra'])==8
     assert data['sealed']['2024-03']
-    assert set(servidor.state(db,private=True))=={'personal/2024-03'}
+    assert set(servidor.state(db,private=True))=={'personal/2024-03','class/ZZTEST000038'}
     with patch.object(servidor,'finect_quote',side_effect=OSError):
         retry=servidor.funds(db,dict(action='quotes',revision=data['revision']),private=True)
         assert retry['live']==data['live'] and retry['periods']==data['periods']

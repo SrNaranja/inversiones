@@ -112,7 +112,7 @@ def valid(key, data, private=False):
     if isinstance(key,str) and key.startswith(('review/' if private else 'trial-review/')+'Importes distintos en el traspaso '):
         return len(key)<=1024 and integer(data,2**53-1)
     if isinstance(key,str) and key.startswith('class/') and (valid_isin(key[6:]) if private else re.fullmatch('XX[A-Z0-9]{10}',key[6:])):
-        return data in ('fija','variable','pendiente')
+        return data in ('fija','variable','pendiente','oro','cripto')
     if not isinstance(key,str) or not isinstance(data,list) or len(data)>100:
         return False
     group, _, month = key.partition('/')

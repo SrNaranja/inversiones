@@ -1,3 +1,9 @@
+# 0.11.0-beta.16
+
+- Inversiones agrupa fondos, cartera Metal y acciones y ETF en bloques desplegables. Los ETC y ETP se incluyen en el último grupo. Cada bloque muestra valor de mercado, capital invertido, plusvalía latente y rentabilidad.
+- Patrimonio → Distribución permite combinar los tres grupos. Se añaden Oro y Criptoactivos. Se mantienen los datos guardados y el CSV anterior.
+- Actualiza con copia de seguridad. No hace falta reimportar.
+
 # 0.11.0-beta.15
 
 - Acciones, ETF, ETC, ETP y cartera Metal agregada. Importación por CSV ampliado con importes en euros o en divisa y cierres con cambio a euros. Finect sigue limitado a fondos.

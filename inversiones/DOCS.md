@@ -2,6 +2,12 @@
 
 La aplicación abre la cartera privada del usuario autorizado. **Ver demo** carga tres años de datos ficticios en memoria.
 
+## Grupos de inversiones
+
+En **Inversiones**, pulsa la cabecera de cada grupo para plegar su tabla. La rentabilidad de cada grupo divide su plusvalía latente entre el coste de sus posiciones abiertas. Si falta una valoración, el resultado del grupo queda pendiente. Puedes marcar posiciones de varios grupos para ver sus indicadores conjuntos.
+
+En **Patrimonio → Distribución**, los tres botones activados muestran el patrimonio completo. Desactiva uno o dos para comparar solo las inversiones seleccionadas, sin cuentas ni efectivo en tránsito. El filtro no altera el Resumen. Revisa las sugerencias de Oro y Criptoactivos por nombre. La clase que guardes por ISIN tiene prioridad. El modelo de riesgo y los objetivos de tres clases no contemplan oro ni criptoactivos, por lo que su puntuación y desviación quedan pendientes si los hay.
+
 ## Actualización desde betas anteriores
 
 Mantén la copia previa de Home Assistant al pulsar **Actualizar**. No hace falta reinstalar, quitar cuentas, revertir lotes ni cambiar opciones. Al arrancar, una cartera personal ya creada conserva su histórico y ajustes. Si usabas la cartera de pruebas, la aplicación comprueba la copia SQLite en `/data/inversiones.pruebas.sqlite3` antes de retirar los lotes y saldos de prueba de la vista normal. El plan se conserva. Si el nombre ya existe, se añade un número. Si falla la copia o se detectan datos sin identificar, el arranque se detiene. Consulta Registro.

@@ -1,3 +1,10 @@
+# Inversiones · 0.11.0-beta.16
+
+- Inversiones agrupa fondos, cartera Metal y acciones y ETF en bloques desplegables. Los ETC y ETP se incluyen en el último grupo. Cada bloque muestra valor de mercado, capital invertido, plusvalía latente y rentabilidad.
+- Patrimonio → Distribución permite combinar los tres grupos. Se añaden Oro y Criptoactivos. Se mantienen los datos guardados y el CSV anterior.
+- Actualiza con copia de seguridad. No hace falta reimportar.
+- Pruebas en Cloud con datos ficticios, Ingress simulado y restauración en otra carpeta. Pendiente comprobar en HAOS físico.
+
 # Inversiones · 0.11.0-beta.15
 
 - Se incorporan los cotizados, la cartera gestionada agregada, los filtros y KPI por selección, los saldos importados y la interpolación entre observaciones reales. Sin migración de esquema. CSV de 17 o 24 columnas.

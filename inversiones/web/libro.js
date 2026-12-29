@@ -64,7 +64,24 @@ function inferredClass(name){
   const equity=/\b(renta variable|equity|equities|stock|acciones|msci world|s&p ?500|small[ -]cap)\b/.test(n)
   return fixed===equity?'pendiente':fixed?'fija':'variable'
 }
-const fundClass=f=>store['class/'+f.isin]?.data??classDefaults[f.isin]??(['ACCION','METAL'].includes(f.asset)?'variable':inferredClass(f.name))
+const assetGroups={funds:'Fondos',metal:'Cartera Metal',listed:'Acciones y ETF'}
+const groupOf=f=>f.asset==='METAL'?'metal':!f.asset||f.asset==='FONDO'?'funds':'listed'
+const allocationGroups=new Set(Object.keys(assetGroups))
+const foldedGroups=new Set()
+function fundClass(f){
+  const saved=store['class/'+f.isin]?.data??classDefaults[f.isin]
+  if(saved) return saved
+  if(['ACCION','METAL'].includes(f.asset)) return 'variable'
+  if(groupOf(f)==='listed'){
+    if(/\b(bitcoin|btc|ethereum|crypto|criptoactivos?)\b/i.test(f.name)) return 'cripto'
+    if(/\b(gold|oro)\b/i.test(f.name)) return 'oro'
+  }
+  return inferredClass(f.name)
+}
+function toggleAllocation(key){
+  if(!allocationGroups.delete(key)) allocationGroups.add(key)
+  render()
+}
 const operationLabel=r=>r.clase==='METAL'?(r.tipo==='COMPRA'?'Aportación':'Retirada'):kindLabel[r.tipo]
 const kindLabel={COMPRA:'Compra',VENTA:'Venta',TRASPASO_ENTRADA:'Entrada por traspaso',TRASPASO_SALIDA:'Salida por traspaso',COMISION:'Comisión',DIVIDENDO:'Dividendo'}
 function setBook(book,preferred){
@@ -110,6 +127,8 @@ function setBook(book,preferred){
   }
   assetFilter=''
   selectedAssets.clear()
+  foldedGroups.clear()
+  Object.keys(assetGroups).forEach(key=>allocationGroups.add(key))
   ledger={periods,ops,quotes,balances,reports,revision:book.revision,sample:book.sample}
   document.body.dataset.book='csv'
   const idx=periods.findIndex(p=>p.month===(preferred||before))
@@ -177,36 +196,40 @@ function bookAlerts(){
   if(p.missing.length) list.push([12,p.live?'Faltan precios':'Completar precios de cierre'])
   if(pendingTransfers(p)) list.push([2,'Traspasos pendientes de conciliar'])
   if(!hasCash(end)) list.push([8,'Indicar saldo de cuentas'])
-  if(p.funds.some(x=>!x.closed&&fundClass(x)==='pendiente')) list.push([6,'Clasificar fondos'])
+  if(p.funds.some(x=>!x.closed&&fundClass(x)==='pendiente')) list.push([6,'Clasificar activos'])
   const note=p.provisional?'<p class="footnote">'+(p.oldest?'Estimación con los últimos precios disponibles. ':'')+
     (p.issues.length?'Resultados provisionales. Las diferencias entre traspasos pueden afectar al beneficio y la rentabilidad.':'')+'</p>':''
   return list.length?note+`<aside class="alerts">${list.map(([i,text])=>`<button onclick="go(${i})">${text} →</button>`).join('')}</aside>`:note
 }
-function distributionFor(t){
-  const p=ledger.periods[t]
+function distributionFor(t,groups=null){
+  const p=ledger.periods[t],filtered=groups&&groups.size<Object.keys(assetGroups).length
   const parts=classes.map(c=>({...c,amount:0}))
-  const pending={label:'Sin clasificar',color:'#9c948e',amount:0}
-  const transit={label:'En tránsito',color:'#db9051',amount:+p.transit}
+  const cashPart=parts[2]
+  const buckets={fija:parts[0],variable:parts[1],
+    oro:{label:'Oro',color:'#bc8523',amount:0},
+    cripto:{label:'Criptoactivos',color:'#7453ab',amount:0},
+    pendiente:{label:'Sin clasificar',color:'#9c948e',amount:0}}
+  let missing=false
   for(const f of p.funds){
-    const type=fundClass(f)
-    const target=type==='fija'?parts[0]:type==='variable'?parts[1]:pending
-    if(f.value!=null) target.amount+=+f.value
+    if(f.closed||(filtered&&!groups.has(groupOf(f)))) continue
+    if(f.value==null) missing=true
+    else buckets[fundClass(f)].amount+=Number(f.value)
   }
-  parts[2].amount=liquid(t)
-  if(pending.amount) parts.push(pending)
-  if(transit.amount) parts.push(transit)
+  if(filtered) parts.pop()
+  else cashPart.amount=liquid(t)
+  for(const part of [buckets.oro,buckets.cripto,buckets.pendiente]) if(part.amount) parts.push(part)
+  if(!filtered&&+p.transit) parts.push({label:'En tránsito',color:'#db9051',amount:+p.transit})
   const total=parts.reduce((s,x)=>s+(x.amount||0),0)
   for(const part of parts) part.weight=total&&part.amount!=null?100*part.amount/total:0
-  return {parts,total}
+  const unknown=missing||buckets.pendiente.amount>0
+  return {parts,total,unknown,complete:!unknown&&(filtered||netWorth(t)!=null),cashPart}
 }
-function bookMix(){
-  const {parts,total}=distributionFor(end)
-  const unknown=current().funds.some(f=>!f.closed&&(f.value==null||fundClass(f)==='pendiente'))
-  const complete=netWorth(end)!=null&&!unknown
+function bookMix(mix=distributionFor(end)){
+  const {parts,total,unknown,complete,cashPart}=mix
   return `<section class="summary-mix"><div class="row"><h2>Distribución${complete?'':' parcial'}</h2><button class="link" onclick="go(6)">Ver detalle →</button></div>
     <div class="summary-donut" style="background:${total?'conic-gradient('+allocationGradient(parts)+')':'#ebe9e8'}">
       <button onclick="go(6)"><strong>${total&&!unknown?pct(parts[1].weight):'—'}</strong><small>Renta variable</small></button>
-    </div><div>${parts.map((p,i)=>`<button class="allocation row" onclick="go(${i===2?8:6})">${classNameTag(p)}<b>${p.amount==null||!total||(unknown&&i<2)?'—':pct(p.weight)}</b></button>`).join('')}</div>
+    </div><div>${parts.map((p,i)=>`<button class="allocation row" onclick="go(${p===cashPart?8:6})">${classNameTag(p)}<b>${p.amount==null||!total||(unknown&&i<2)?'—':pct(p.weight)}</b></button>`).join('')}</div>
     </section>`
 }
 function bookRisk(t,withCash){
@@ -273,7 +296,7 @@ function kpiGuide(){
     <p>La TIR personal de cada fondo tiene en cuenta fechas e importes, incluidos los traspasos recibidos como inversión y los enviados como cobro. Para fondos cerrados se usa la última operación. En Actual, el último mes puede ser parcial y los precios provisionales. Pulsa el fondo para ver por qué falta una tasa.</p>
     <p><b>Comparativa.</b> La rentabilidad acumulada muestra el cambio de todo el periodo común. La anualizada lo expresa como una tasa anual equivalente con capitalización. Los índices simulados son ejemplos. Un guion indica que falta información o que el cálculo no procede.</p></details>
     <details><summary>Patrimonio y planificación · Riesgo, cobertura y objetivos</summary>
-    <p><b>Distribución</b> reparte el total conocido entre renta fija, variable, líquido y fondos pendientes de clasificar. <b>Riesgo</b> simula una caída del 5 % en renta fija y del 25 % en variable. La nota sube de 1 a 5 al superar pérdidas del 5, 10, 15 y 20 % del total considerado. Es un escenario hipotético.</p>
+    <p><b>Distribución</b> reparte el total conocido entre renta fija, renta variable, oro, criptoactivos, liquidez y activos sin clasificar. <b>Riesgo</b> simula una caída del 5 % en renta fija y del 25 % en variable. La nota sube de 1 a 5 al superar pérdidas del 5, 10, 15 y 20 % del total considerado. Es un escenario hipotético.</p>
     <p><b>Cobertura</b> divide el líquido disponible tras reservar el mínimo por los gastos mensuales. <b>Compras del mes</b> excluye traspasos. El cumplimiento divide esas compras por el objetivo mensual. La desviación compara el peso actual con el objetivo de cada categoría.</p></details>
   </details>`
 }
@@ -396,14 +419,26 @@ async function classify(i,el){
   else{el.value=fundClass(f);el.disabled=false}
 }
 function bookAllocation(){
-  const {parts,total}=distributionFor(end)
-  const rows=current().funds.map((f,i)=>[escapeName(f.name),f.isin+(!store['class/'+f.isin]&&fundClass(f)!=='pendiente'?' · Sugerida':''),
-    f.asset==='METAL'?'Renta variable':`<select aria-label="Clase de ${escapeName(f.name)}" onchange="classify(${i},this)">${[['pendiente','Sin clasificar'],['fija','Renta fija'],['variable','Renta variable']].map(([key,title])=>
-       `<option value="${key}" ${fundClass(f)===key?'selected':''}>${title}</option>`).join('')}</select>`,amount(f.value)])
-  return `<div class="quick-charts"><section><h2>${netWorth(end)==null?'Importes conocidos':'Reparto financiero'}</h2>
+  const mix=distributionFor(end,allocationGroups)
+  const {parts,total,complete}=mix
+  const options=[['pendiente','Sin clasificar'],['fija','Renta fija'],['variable','Renta variable'],['oro','Oro'],['cripto','Criptoactivos']]
+  const rows=current().funds.flatMap((f,i)=>{
+    if(!allocationGroups.has(groupOf(f))||f.closed) return []
+    const suggested=!store['class/'+f.isin]&&fundClass(f)!=='pendiente'
+    const selector=f.asset==='METAL'?'Renta variable':`<select aria-label="Clase de ${escapeName(f.name)}" onchange="classify(${i},this)">${options.map(([key,title])=>
+       `<option value="${key}" ${fundClass(f)===key?'selected':''}>${title}</option>`).join('')}</select>`
+    return [[escapeName(f.name),f.isin+(suggested?' · Sugerida':''),selector,amount(f.value)]]
+  })
+  const buttons=Object.entries(assetGroups).map(([key,title])=>{
+    const active=allocationGroups.has(key)
+    return `<button aria-pressed="${active}" ${active&&allocationGroups.size===1?'disabled':''} onclick="toggleAllocation('${key}')">${active?'✓ ':''}${title}</button>`
+  }).join('')
+  return `<div class="asset-switch" role="group" aria-label="Incluir en distribución">${buttons}</div>
+    <p class="footnote">${allocationGroups.size===3?'Patrimonio completo, incluidas las cuentas y el efectivo en tránsito.':'Solo inversiones seleccionadas, sin cuentas ni efectivo en tránsito.'}</p>
+    <div class="quick-charts"><section><div class="row"><h2>${complete?'Reparto financiero':'Importes conocidos'}</h2><b>${amount(total)}</b></div>
     ${parts.map(p=>`<div class="row allocation">${classNameTag(p)}<b>${amount(p.amount)}</b></div>`).join('')}
-    <small>Los porcentajes se calculan sobre ${total?money(total):'los valores disponibles'}. Revisa las clases sugeridas por el nombre del fondo. Tu selección tiene prioridad y se guarda por ISIN para todos los meses.</small>
-    </section>${bookMix()}</div>`+table('Clasificar fondos',['Activo','ISIN o alias','Clase','Valor'],rows)+bookAlerts()
+    <small>Los porcentajes se calculan sobre los importes conocidos. Revisa las clases sugeridas. Tu selección se guarda por ISIN para todos los meses.</small>
+    </section>${bookMix(mix)}</div>`+(rows.length?table('Clasificar activos',['Activo','ISIN o alias','Clase','Valor'],rows):'<p>Sin posiciones abiertas en la selección.</p>')
 }
 function bookRiskPage(){
   const p=current(), top=p.funds.filter(x=>!x.closed).sort((a,b)=>b.value-a.value)
@@ -414,7 +449,7 @@ function bookRiskPage(){
     ['Volatilidad anualizada',signedRate(volatilidad(rates.slice(-36))),'Desde 12 meses completos'],
     ['Tres mayores',pctTop(3),'Sobre inversiones'],['Mayor posición',pctTop(1),+p.closing&&top.length?escapeName(top[0].name):'—']])+
     `<div class="wealth-duo">${[true,false].map(flag=>bookRisk(end,flag)?scoreCard(flag):
-      `<section><h2>${flag?'Inversiones y cuentas':'Solo inversiones'}</h2><p>Sin puntuación. Comprueba valoración, saldo, traspasos y clasificación.</p></section>`).join('')}</div>
+      `<section><h2>${flag?'Inversiones y cuentas':'Solo inversiones'}</h2><p>Sin puntuación. Comprueba la valoración, el saldo y la clasificación. El modelo no cubre oro ni criptoactivos.</p></section>`).join('')}</div>
       <p class="footnote">Simulación propia de una caída del 25 % en renta variable y del 5 % en renta fija. El efectivo se mantiene. Escala de 1 a 5 con umbrales de pérdida del 5 %, 10 %, 15 % y 20 %.</p>`+bookAlerts()
 }
 
@@ -514,15 +549,20 @@ function chooseAsset(code,on){
   else selectedAssets.delete(code)
   render()
 }
-function selectionStats(items){
-  const codes=new Set(items.map(f=>f.isin))
+function groupStats(items){
   const sum=k=>items.every(f=>f[k]!=null)?Math.round(100*items.reduce((s,f)=>s+Number(f[k]),0))/100:null
   const market=sum('value'),invested=sum('invested'),latent=market==null?null:market-invested
+  return {market,invested,latent,latentRate:latent!=null&&invested?100*latent/invested:null,net:sum('net'),gain:sum('gain')}
+}
+function selectionStats(items){
+  const stats=groupStats(items)
+  const {market}=stats
+  const codes=new Set(items.map(f=>f.isin))
   const stop=periodClose(current())
   const ops=ledger.ops.filter(r=>codes.has(r.isin)&&Date.parse(r.fecha_operacion)<=stop)
   const flows=ops.map(r=>[Date.parse(r.fecha_operacion),(['VENTA','DIVIDENDO','TRASPASO_SALIDA'].includes(r.tipo)?-1:1)*Number(r.neto)])
   const tir=market==null||!items.length?{rate:null,reason:'Falta valoración'}:resultadoTir(flows,stop,market,true)
-  return {market,invested,latent,latentRate:latent!=null&&invested?100*latent/invested:null,net:sum('net'),gain:sum('gain'),tir}
+  return {...stats,tir}
 }
 function bookInvestments(){
   const p=current()
@@ -541,13 +581,21 @@ function bookInvestments(){
     return fundDirection*(['name','date'].includes(fundOrder)?x.localeCompare(y):x-y)
   })
   const headers=labels.map(([k,label])=>`<button onclick="sortFund('${k}')">${label}${fundOrder===k?fundDirection===1?' ↑':' ↓':''}</button>`)
-  const rows=positions.map(f=>[`<input type="checkbox" aria-label="Seleccionar ${escapeName(f.name)}" ${selectedAssets.has(f.isin)?'checked':''} onchange="chooseAsset('${f.isin}',this.checked)"> <button class="name" onclick="bookDetail(${f.i})">${escapeName(f.name)}${f.closed?' · Cerrado':''}</button><small>${assetNames[f.asset]||'Fondo'} · ${f.isin} ${escapeName(f.ticker||'')}</small>`,
-    f.asset==='METAL'?'—':compactUnits(f.units),f.asset==='METAL'?'—':f.price?.replace('.',',')??'—',localDay(f.date),amount(f.value),f.weight==null?'—':pct(f.weight),colored(f.latent),colored(f.latentRate,rateText),`<strong class="fund-tir">${colored(f.tir,signedRate)}</strong>`,colored(f.annual,signedRate),colored(f.gap,gapText),amount(f.invested),f.asset==='METAL'?'—':amount(f.average),colored(f.profit),colored(f.gain)])
-  return controls+cards([['Valor de mercado',amount(stats.market),'Posiciones abiertas'],['Capital invertido',amount(stats.invested),'Coste de las posiciones abiertas'],
-    ['Plusvalía latente',colored(stats.latent),'Valor menos coste'],['Rentabilidad',colored(stats.latentRate,rateText),'Sobre el capital invertido']])+
+  const rowFor=f=>[`<input type="checkbox" aria-label="Seleccionar ${escapeName(f.name)}" ${selectedAssets.has(f.isin)?'checked':''} onchange="chooseAsset('${f.isin}',this.checked)"> <button class="name" onclick="bookDetail(${f.i})">${escapeName(f.name)}${f.closed?' · Cerrado':''}</button><small>${assetNames[f.asset]||'Fondo'} · ${f.isin} ${escapeName(f.ticker||'')}</small>`,
+    f.asset==='METAL'?'—':compactUnits(f.units),f.asset==='METAL'?'—':f.price?.replace('.',',')??'—',localDay(f.date),amount(f.value),f.weight==null?'—':pct(f.weight),colored(f.latent),colored(f.latentRate,rateText),`<strong class="fund-tir">${colored(f.tir,signedRate)}</strong>`,colored(f.annual,signedRate),colored(f.gap,gapText),amount(f.invested),f.asset==='METAL'?'—':amount(f.average),colored(f.profit),colored(f.gain)]
+  const totals=stats=>cards([['Valor de mercado',amount(stats.market),'Posiciones abiertas'],['Capital invertido',amount(stats.invested),'Coste de las posiciones abiertas'],
+    ['Plusvalía latente',colored(stats.latent),'Valor menos coste'],['Rentabilidad',colored(stats.latentRate,rateText),'Sobre el capital invertido']])
+  const blocks=Object.entries(assetGroups).map(([key,title])=>{
+    const items=positions.filter(f=>groupOf(f)===key)
+    if(!items.length) return ''
+    return `<details class="asset-block" ${foldedGroups.has(key)?'':'open'} ontoggle="if(this.isConnected) this.open?foldedGroups.delete('${key}'):foldedGroups.add('${key}')">
+      <summary><strong>${title} · ${items.length}</strong>${totals(groupStats(items))}</summary>
+      ${table(title,headers,items.map(rowFor))}</details>`
+  }).join('')
+  return controls+`<h2>${subset?'Total de la selección':'Total inversiones'}</h2>`+totals(stats)+
     (subset?cards([['Beneficio histórico',change(stats.gain),'Incluye ventas y traspasos'],['Aportaciones netas',amount(stats.net),'Incluye flujos por activo'],['TIR personal',signedRate(stats.tir.rate),stats.tir.reason]]):'')+
     kpiGuide()+
-    table('Mis inversiones',headers,rows,`<label><input type="checkbox" ${showClosed?'checked':''} onchange="showClosed=this.checked;selectedAssets.clear();render()"> Incluir cerrados</label>`)+
+    `<label><input type="checkbox" ${showClosed?'checked':''} onchange="showClosed=this.checked;selectedAssets.clear();render()"> Incluir cerrados</label>`+(blocks||'<p>Sin posiciones para este filtro.</p>')+
     `<p class="footnote">Participaciones redondeadas. Pulsa un activo para ver la cifra exacta. En tránsito · ${amount(p.transit)} · Costes e impuestos del mes · ${amount(p.charges)}${p.incompleteCosts?' (parcial)':''}</p>`+bookAlerts()
 }
 function bookDetail(i,w=windowFor()){
@@ -671,7 +719,7 @@ function bookPlan(){
   return cards([['Cobertura',available!=null&&plan.gastos?numberES(available/plan.gastos)+' meses':'—','Meta · '+plan.meses+' meses'],
     ['Disponible',amount(available),'Tras descontar la reserva'],['Compras del mes',amount(p.purchases),'Objetivo · '+amount(plan.mensual)],
     ['Cumplimiento',plan.mensual?pct(100*p.purchases/plan.mensual):'—','Excluye traspasos']])+
-    (desvio?deviationTable({desvio}):'<p>La desviación requiere un patrimonio positivo, valorado y clasificado, sin traspasos pendientes.</p>')+bookAlerts()+goalPage()
+    (desvio?deviationTable({desvio}):'<p>La desviación requiere un patrimonio positivo y valorado, sin traspasos pendientes y repartido entre renta fija, variable y liquidez.</p>')+bookAlerts()+goalPage()
 }
 function bookPerformance(){
   const w=windowFor(),p=w.list.at(-1),list=w.list
