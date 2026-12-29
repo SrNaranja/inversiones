@@ -126,6 +126,10 @@ def long_example(p,url):
     assert p.locator('.date option').count()==36
     assert '26.280,45' in p.inner_text('.wealth') and '35.530,45' in p.inner_text('.wealth')
     assert p.locator('.quick-link').nth(6).locator('b').inner_text()!='—'
+    assert 'Rentabilidad simple' in p.inner_text('.performance')
+    assert 'enlazada' not in p.inner_text('.performance')
+    simple=p.locator('.performance b').nth(2)
+    assert simple.inner_text()==p.evaluate('rateText(current().latentRate)')
     original=p.inner_text('.wealth')
     scope=p.locator('.analysis-window')
     scope.get_by_role('button',name='3M',exact=True).click()
@@ -135,6 +139,8 @@ def long_example(p,url):
     scope.locator('select').select_option(year)
     assert p.evaluate('windowFor().list.every(x=>x.month.startsWith(analysisMode))')
     assert p.inner_text('.wealth')==original
+    assert simple.inner_text()==p.evaluate('rateText(windowFor().list.at(-1).latentRate)')
+    assert simple.inner_text()!=p.evaluate('rateText(current().latentRate)')
     scope.locator('select').select_option('custom')
     scope.get_by_label('Desde').select_option(index=15)
     scope.get_by_label('Hasta').select_option(index=17)
@@ -152,6 +158,8 @@ def long_example(p,url):
             if i==2:
                 assert p.locator('tbody tr').count()==108
             if i==10:
+                assert 'Rentabilidad acumulada enlazada' in p.inner_text('.performance')
+                assert p.evaluate("Math.abs(bookGrowth([{month:'2025-01',rate:10},{month:'2025-02',rate:-10}])+.01)<1e-10")
                 assert 'TWR acumulada' in text and '19,37' in text
             if i==11:
                 assert p.locator('tbody tr').count()==3

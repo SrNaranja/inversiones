@@ -200,6 +200,8 @@ function kpiGuide(){
   return `<details class="method kpi-guide"><summary>Guía de indicadores · Cómo interpretar mis cifras</summary>
     <details open><summary>Periodo de análisis</summary>
     <p>12M incluye el mes seleccionado y los once anteriores. YTD empieza en enero del año de valoración. El año natural y el intervalo personalizado usan los meses disponibles. Inicio parte del primer movimiento local. El saldo superior y la distribución corresponden a la fecha de valoración.</p>
+    <p>La <b>rentabilidad simple</b> del Resumen divide la plusvalía latente entre el coste de las posiciones abiertas al final del periodo. Si solo cambias la fecha inicial, este porcentaje se mantiene. Para compararlo con MyInvestor, comprueba que coinciden las posiciones, los costes y las fechas de los precios.</p>
+    <p>La <b>rentabilidad acumulada enlazada</b> de Rentabilidad combina los rendimientos mensuales del intervalo. Por ejemplo, subir un 10 % y bajar después un 10 % deja una pérdida del 1 %. Es una aproximación porque cada mes se cuentan las entradas como si se hubieran hecho al principio.</p>
     <p>El beneficio resta al valor final el saldo de apertura y las aportaciones netas. La TIR personal usa el saldo previo como inversión inicial y los movimientos posteriores con sus fechas. Para menos de 365 días se muestra la tasa efectiva del intervalo. El desglose de cada ficha indica las fechas reales de los precios. Los traspasos internos se incluyen por fondo y se excluyen de la cartera.</p></details>
     <details><summary>¿Qué tengo hoy y cuánto he ganado?</summary>
     <p><b>Patrimonio total</b> suma inversiones y saldos de cuentas. Si falta el saldo, solo se muestra la parte conocida. <b>Actual</b> combina las participaciones importadas con el último precio disponible de cada fondo. Comprueba las fechas antes de comparar con tu banco.</p>
@@ -293,12 +295,16 @@ function periodStats(w){
   const tir=opening==null?{rate:null,reason:'Falta valoración inicial'}:resultadoTir(flows,stop,num(p.closing),true)
   return {net,profit,tir,growth:bookGrowth(w.list)}
 }
-function periodCards(w){
+function periodCards(w,linked=false){
+  const last=w.list.at(-1)
   const {net,profit,tir,growth}=periodStats(w)
   return `<section class="quick performance">
     ${summaryButton('Beneficio del periodo',change(profit),'Tras descontar aportaciones','go(10)',tone(profit))}
     ${summaryButton('Aportaciones netas',amount(net),'Entradas menos salidas','go(10)')}
-    ${summaryButton('Rentabilidad acumulada',signedRate(growth),'Simple enlazada','go(10)',tone(growth))}
+    ${linked
+      ?summaryButton('Rentabilidad acumulada enlazada',signedRate(growth),'Tasas mensuales · Aproximada','go(10)',tone(growth))
+      :summaryButton('Rentabilidad simple',rateText(last.latentRate),'Posiciones abiertas · '+monthLabel(last.month),
+        w.b===end?'go(1)':"document.querySelector('.kpi-guide').open=true; document.querySelector('.kpi-guide').scrollIntoView()",tone(last.latentRate))}
     ${summaryButton('TIR personal',signedRate(tir.rate),tir.reason,'go(10)',tone(tir.rate))}
     </section>`
 }
@@ -587,7 +593,7 @@ function bookPerformance(){
   const w=windowFor(),p=w.list.at(-1),list=w.list
   const year=ledger.periods.slice(0,w.b+1).filter(x=>x.month.startsWith(p.month.slice(0,4)))
   const gain=year.every(x=>x.profit!=null)?year.reduce((s,x)=>s+Number(x.profit),0):null
-  return periodControls(w)+periodCards(w)+
+  return periodControls(w)+periodCards(w,true)+
     `<div class="two-col">${evolution()}${bookBars(list.slice(-12),w.b)}</div>`+
     `<h2>Detalle de ${monthLabel(p.month)}</h2>`+
     cards([['Resultado mensual',change(p.profit),rateText(p.rate)+' · Simple'],

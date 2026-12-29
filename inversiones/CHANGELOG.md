@@ -1,3 +1,7 @@
+# 0.11.0-beta.14
+
+- Resumen muestra la rentabilidad simple de las posiciones abiertas al final del periodo. Rentabilidad conserva la acumulada enlazada. La guía explica las dos cifras. Sin cambios en los datos ni en la instalación.
+
 # 0.11.0-beta.13
 
 - Resumen y Rentabilidad comparten periodo de análisis. El selector de valoración fija el límite y la foto patrimonial. 12M incluye el mes seleccionado. YTD empieza en enero. Los intervalos personalizados se eligen por meses.
