@@ -101,7 +101,25 @@ def integer(n, top):
     return type(n) is int and 0 <= n <= top
 
 
+def valid_layout(data):
+    if not isinstance(data,dict) or set(data)!={'groups','categories','owners'}:
+        return False
+    for field,base in [('groups',{'funds','metal','listed'}),('categories',{'fija','variable','oro','cripto','cash'})]:
+        labels=data[field]
+        if not isinstance(labels,dict) or not base<=labels.keys() or len(labels)>50:
+            return False
+        if not all((k in base or re.fullmatch('custom[0-9]{1,14}',k))
+                   and isinstance(v,str) and 0<len(v.strip())<=40 for k,v in labels.items()):
+            return False
+        if len({v.strip().casefold() for v in labels.values()})!=len(labels):
+            return False
+    return isinstance(data['owners'],dict) and all(re.fullmatch('[A-Z0-9_-]{1,32}',k)
+        and v in data['groups'] for k,v in data['owners'].items())
+
+
 def valid(key, data, private=False):
+    if key==('layout' if private else 'trial-layout'):
+        return valid_layout(data)
     if key == 'plan':
         limits = dict(fija=100, variable=100, liquido=100, mensual=99999999, gastos=99999999,
                       meses=120, reserva=99999999, indice=6)
@@ -111,7 +129,14 @@ def valid(key, data, private=False):
                 and math.isclose(sum(data[k] for k in ('fija','variable','liquido')),100))
     if isinstance(key,str) and key.startswith(('review/' if private else 'trial-review/')+'Importes distintos en el traspaso '):
         return len(key)<=1024 and integer(data,2**53-1)
-    if isinstance(key,str) and key.startswith('class/') and (valid_isin(key[6:]) if private else re.fullmatch('XX[A-Z0-9]{10}',key[6:])):
+    if isinstance(key,str) and ((key.startswith('class/') and
+            (valid_isin(key[6:]) if private else re.fullmatch('XX[A-Z0-9]{10}',key[6:])))
+            or (key.startswith('metal/') and re.fullmatch('[A-Z0-9_-]{1,32}',key[6:])
+                and key[6:].startswith('XX') != private)):
+        if isinstance(data,dict):
+            return (sum(v for v in data.values() if type(v) is int)==10000
+                    and all(re.fullmatch('fija|variable|oro|cripto|custom[0-9]{1,14}',k)
+                            and integer(v,10000) and v for k,v in data.items()))
         return data in ('fija','variable','pendiente','oro','cripto')
     if not isinstance(key,str) or not isinstance(data,list) or len(data)>100:
         return False
@@ -142,7 +167,7 @@ def state(path, update=None, *, private=False):
         if update is None:
             result = {}
             for key, body, rev in conn.execute('SELECT key,body,revision FROM settings'):
-                if key.startswith(('snapshot/','quote/')) or key=='private_start' or (private and key.startswith(('accounts/','sample-','class/XX','liquid/','trial-review/'))):
+                if key.startswith(('snapshot/','quote/')) or key=='private_start' or (private and key.startswith(('accounts/','sample-','class/XX','metal/XX','liquid/','trial-review/','trial-layout'))):
                     continue
                 data=json.loads(body)
                 if not valid(key,data,private):
@@ -415,7 +440,7 @@ def prepare_personal(db):
         if conn.execute("SELECT 1 FROM settings WHERE key='private_start'").fetchone():
             return
         for key, in conn.execute("SELECT key FROM settings UNION SELECT key FROM revisions"):
-            if not (key=='plan' or key.startswith(('accounts/','sample-','class/XX','liquid/','trial-review/'))):
+            if not (key=='plan' or key.startswith(('accounts/','sample-','class/XX','metal/XX','liquid/','trial-review/','trial-layout'))):
                 raise ValueError('Ajustes desconocidos. Se conserva la base sin cambios.')
         for body, in conn.execute('SELECT body FROM fund_batches'):
             book=json.loads(body)

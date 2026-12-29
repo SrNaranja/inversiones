@@ -1,3 +1,9 @@
+# Inversiones · 0.11.0-beta.20
+
+- Importación de saldos históricos con vista previa y reversión. Se omiten estimaciones y saldos provisionales.
+- Grupos editables en Inversiones y categorías con reparto porcentual en Patrimonio.
+- Actualiza con copia de seguridad. Se conserva SQLite sin migración ni nuevas dependencias. Pendiente de prueba en HAOS físico.
+
 # Inversiones · 0.11.0-beta.19
 
 - Actualizar precios consulta fondos y cotizados en EUR de Xetra y Madrid. Se incorporan Yahoo Finance y Financial Times. Metal y cierres de cotizados siguen por CSV.

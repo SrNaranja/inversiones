@@ -76,3 +76,11 @@ La web independiente sigue arrancando desde la raíz con las instrucciones del R
 2. Detén Inversiones para obtener una copia en reposo. En Ajustes → Sistema → Copias de seguridad crea una copia que incluya Inversiones y sus datos. Comprueba el destino, la fecha y el acceso a la clave de recuperación. Vuelve a iniciar la aplicación.
 3. En una instancia HAOS desechable y aislada restaura únicamente Inversiones desde esa copia. Utiliza el mismo repositorio y versión. Si cambia el usuario, configura su identificador de prueba antes del arranque. Evita restaurar encima de tu instalación habitual.
 4. Abre el panel y compara el cierre, los movimientos y las cuentas. Reinicia y repite. Detente si hay discrepancias. La prueba en Docker no cubre la recuperación con Supervisor.
+
+## Grupos, categorías y saldos
+
+En **Inversiones → Editar grupos** puedes renombrar grupos, crear uno y asignarle activos. El grupo se usa para los subtotales y los filtros de distribución. El tipo original sigue determinando cómo se actualiza el precio.
+
+En **Patrimonio → Distribución → Editar categorías** puedes renombrar las categorías o añadir una. Usa **Repartir %** para un activo mixto. La suma debe ser 100 %. Para quitar el reparto basta elegir una categoría en el selector. Los cambios se aplican a todo el histórico. El riesgo se pondera con las caídas de las clases originales. Queda pendiente cuando hay importes en categorías nuevas sin escenario definido.
+
+En la cartera privada usa **Datos e informes → Importar CSV** con el archivo de saldos descrito en Instrucciones comunes. Revisa las fechas e importes antes de confirmar. Los meses editados manualmente mantienen su selección de cuentas completa y los saldos importados se conservan como referencia. El gráfico requiere meses con valoración de inversiones. Si solo aportas una cuenta, faltarán las demás en el total. La interpolación solo cubre huecos entre dos saldos conocidos del mismo nombre y tipo.

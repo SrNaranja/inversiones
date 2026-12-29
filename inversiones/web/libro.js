@@ -64,16 +64,18 @@ function inferredClass(name){
   const equity=/\b(renta variable|equity|equities|stock|acciones|msci world|s&p ?500|small[ -]cap)\b/.test(n)
   return fixed===equity?'pendiente':fixed?'fija':'variable'
 }
-const assetGroups={funds:'Fondos',metal:'Cartera Metal',listed:'Acciones y ETF'}
-const groupOf=f=>f.asset==='METAL'?'metal':!f.asset||f.asset==='FONDO'?'funds':'listed'
+const baseGroups={funds:'Fondos',metal:'Cartera Metal',listed:'Acciones y ETF'}
+const assetGroups={...baseGroups}
+const groupOf=f=>portfolioLayout().owners[f.isin]??baseGroup(f)
+const baseGroup=f=>f.asset==='METAL'?'metal':!f.asset||f.asset==='FONDO'?'funds':'listed'
 const allocationOptions={...assetGroups,cash:'Ahorros líquidos'}
 const allocationGroups=new Set(Object.keys(allocationOptions))
 const foldedGroups=new Set()
 function fundClass(f){
-  const saved=store['class/'+f.isin]?.data??classDefaults[f.isin]
+  const saved=store[classKey(f)]?.data??classDefaults[f.isin]
   if(saved) return saved
   if(['ACCION','METAL'].includes(f.asset)) return 'variable'
-  if(groupOf(f)==='listed'){
+  if(baseGroup(f)==='listed'){
     if(/\b(bitcoin|btc|ethereum|crypto|criptoactivos?)\b/i.test(f.name)) return 'cripto'
     if(/\b(gold|oro)\b/i.test(f.name)) return 'oro'
   }
@@ -129,7 +131,7 @@ function setBook(book,preferred){
   assetFilter=''
   selectedAssets.clear()
   foldedGroups.clear()
-  Object.keys(allocationOptions).forEach(key=>allocationGroups.add(key))
+  setupGroups()
   ledger={periods,ops,quotes,balances,reports,revision:book.revision,sample:book.sample}
   document.body.dataset.book='csv'
   const idx=periods.findIndex(p=>p.month===(preferred||before))
@@ -211,15 +213,34 @@ function distributionFor(t,groups=null){
     oro:{label:'Oro',shock:15,color:'#bc8523',amount:0},
     cripto:{label:'Criptoactivos',shock:50,color:'#7453ab',amount:0},
     pendiente:{label:'Sin clasificar',color:'#9c948e',amount:0}}
+  const {categories}=portfolioLayout()
+  cashPart.label=escapeName(categories.cash)
+  for(const [key,label] of Object.entries(categories)){
+    if(key==='cash') continue
+    buckets[key]??={color:'hsl('+Object.keys(buckets).length*137%360+' 45% 45%)',amount:0}
+    buckets[key].label=escapeName(label)
+  }
   let missing=false
   for(const f of p.funds){
     if(f.closed||(filtered&&!groups.has(groupOf(f)))) continue
     if(f.value==null) missing=true
-    else buckets[fundClass(f)].amount+=Number(f.value)
+    else{
+      const c=fundClass(f)
+      const entries=Object.entries(typeof c==='object'?c:{[c]:10000})
+      const cents=Math.round(Number(f.value)*100)
+      let allocated=0,weight=0
+      for(const [key,bp] of entries){
+        weight+=bp
+        const next=Math.round(cents*weight/10000)
+        const part=buckets[key]??buckets.pendiente
+        part.amount+=(next-allocated)/100
+        allocated=next
+      }
+    }
   }
   if(!includeCash) parts.pop()
   else cashPart.amount=liquid(t)
-  for(const part of [buckets.oro,buckets.cripto,buckets.pendiente]) if(part.amount) parts.push(part)
+  for(const part of Object.values(buckets).slice(2)) if(part.amount) parts.push(part)
   if(!filtered&&+p.transit) parts.push({label:'En tránsito',color:'#db9051',amount:+p.transit})
   const total=parts.reduce((s,x)=>s+(x.amount||0),0)
   for(const part of parts) part.weight=total&&part.amount!=null?100*part.amount/total:0
@@ -230,7 +251,7 @@ function bookMix(mix=distributionFor(end)){
   const {parts,total,unknown,complete,cashPart}=mix
   return `<section class="summary-mix"><div class="row"><h2>Distribución${complete?'':' parcial'}</h2><button class="link" onclick="go(6)">Ver detalle →</button></div>
     <div class="summary-donut" style="background:${total?'conic-gradient('+allocationGradient(parts)+')':'#ebe9e8'}">
-      <button onclick="go(6)"><strong>${total&&!unknown?pct(parts[1].weight):'—'}</strong><small>Renta variable</small></button>
+      <button onclick="go(6)"><strong>${total&&!unknown?pct(parts[1].weight):'—'}</strong><small>${parts[1].label}</small></button>
     </div><div>${parts.map((p,i)=>`<button class="allocation row" onclick="go(${p===cashPart?8:6})">${classNameTag(p)}<b>${p.amount==null||!total||(unknown&&i<2)?'—':pct(p.weight)}</b></button>`).join('')}</div>
     </section>`
 }
@@ -417,25 +438,32 @@ function bookWealth(){
 async function classify(i,el){
   const f=current().funds[i]
   el.disabled=true
-  if(await persistDemo('class/'+f.isin,el.value)) render()
-  else{el.value=fundClass(f);el.disabled=false}
+  if(await persistDemo(classKey(f),el.value.startsWith('custom')?{[el.value]:10000}:el.value)) render()
+  else{el.selectedIndex=Array.from(el.options).findIndex(o=>o.defaultSelected);el.disabled=false}
 }
 function bookAllocation(){
   const mix=distributionFor(end,allocationGroups)
   const {parts,total,complete}=mix
-  const options=[['pendiente','Sin clasificar'],['fija','Renta fija'],['variable','Renta variable'],['oro','Oro'],['cripto','Criptoactivos']]
+  const {categories}=portfolioLayout()
+  const options=[['pendiente','Sin clasificar'],...Object.entries(categories).filter(([k])=>k!=='cash')]
   const rows=current().funds.flatMap((f,i)=>{
     if(!allocationGroups.has(groupOf(f))||f.closed) return []
-    const suggested=!store['class/'+f.isin]&&fundClass(f)!=='pendiente'
-    const selector=f.asset==='METAL'?'Renta variable':`<select aria-label="Clase de ${escapeName(f.name)}" onchange="classify(${i},this)">${options.map(([key,title])=>
-       `<option value="${key}" ${fundClass(f)===key?'selected':''}>${title}</option>`).join('')}</select>`
+    const c=fundClass(f),split=typeof c==='object'
+    const selected=split?Object.keys(c)[0]:c
+    const suggested=!store[classKey(f)]&&c!=='pendiente'
+    const mixed=split&&Object.keys(c).length>1
+    const detail=mixed?Object.entries(c).map(([k,v])=>escapeName(categories[k]||'Sin clasificar')+' '+pct(v/100)).join(' · '):''
+    const selector=`<select aria-label="Clase de ${escapeName(f.name)}" onchange="classify(${i},this)">
+      ${mixed?'<option selected disabled>Mixto</option>':''}
+      ${options.map(([key,title])=>`<option value="${key}" ${!mixed&&selected===key?'selected':''}>${escapeName(title)}</option>`).join('')}</select>
+      <button class="link" onclick="splitAsset(${i})">Repartir %</button><small>${detail}</small>`
     return [[escapeName(f.name),f.isin+(suggested?' · Sugerida':''),selector,amount(f.value)]]
   })
   const buttons=Object.entries(allocationOptions).map(([key,title])=>{
     const active=allocationGroups.has(key)
     return `<button aria-pressed="${active}" ${active&&allocationGroups.size===1?'disabled':''} onclick="toggleAllocation('${key}')">${active?'✓ ':''}${title}</button>`
   }).join('')
-  return `<div class="asset-switch" role="group" aria-label="Incluir en distribución">${buttons}</div>
+  return `<button class="link" onclick="editLabels('categories')">Editar categorías</button><div class="asset-switch" role="group" aria-label="Incluir en distribución">${buttons}</div>
     <p class="footnote">${allocationGroups.size===Object.keys(allocationOptions).length?'Patrimonio completo, incluidas las cuentas y el efectivo en tránsito.':'Solo los grupos seleccionados, sin efectivo en tránsito.'}</p>
     <div class="quick-charts"><section><div class="row"><h2>${complete?'Reparto financiero':'Importes conocidos'}</h2><b>${amount(total)}</b></div>
     ${parts.map(p=>`<div class="row allocation">${classNameTag(p)}<b>${amount(p.amount)}</b></div>`).join('')}
@@ -453,7 +481,7 @@ function bookRiskPage(){
     `<div class="wealth-duo">${[true,false].map(flag=>bookRisk(end,flag)?scoreCard(flag):
       `<section><h2>${flag?'Inversiones y cuentas':'Solo inversiones'}</h2><p>Sin puntuación. Revisa las valoraciones, la clasificación y los traspasos en tránsito${flag?' y comprueba el saldo de las cuentas':''}.</p></section>`).join('')}</div>
       <details class="method-risk"><summary>¿Cómo se calcula el riesgo?</summary>
-        <p>Simulamos una caída simultánea del 5 % en renta fija, del 25 % en renta variable (incluida la cartera Metal), del 15 % en oro y del 50 % en criptoactivos. El saldo de las cuentas se mantiene.</p>
+        <p>Simulamos una caída simultánea del 5 % en renta fija, del 25 % en renta variable (incluida Metal por defecto), del 15 % en oro y del 50 % en criptoactivos. El saldo de las cuentas se mantiene.</p>
         <p>Multiplicamos cada importe por su caída y sumamos las pérdidas. Para obtener el porcentaje, dividimos esa pérdida entre el valor de las inversiones o entre el patrimonio completo. Con saldo positivo en cuentas, la misma pérdida en euros representa un porcentaje menor del patrimonio.</p>
         <p>El nivel 1 llega hasta el 5 % de pérdida, el 2 hasta el 10 %, el 3 hasta el 15 % y el 4 hasta el 20 %. Por encima del 20 % corresponde el nivel 5.</p>
         <p>Es un escenario hipotético para el periodo elegido. No predice la probabilidad de una caída ni la pérdida máxima. Los filtros de Distribución no cambian esta simulación.</p>
@@ -599,7 +627,7 @@ function bookInvestments(){
       <summary><strong>${title} · ${items.length}</strong>${totals(groupStats(items))}</summary>
       ${table(title,headers,items.map(rowFor))}</details>`
   }).join('')
-  return controls+`<h2>${subset?'Total de la selección':'Total inversiones'}</h2>`+totals(stats)+
+  return controls+`<button class="link" onclick="editLabels('groups')">Editar grupos</button><h2>${subset?'Total de la selección':'Total inversiones'}</h2>`+totals(stats)+
     (subset?cards([['Beneficio histórico',change(stats.gain),'Incluye ventas y traspasos'],['Aportaciones netas',amount(stats.net),'Incluye flujos por activo'],['TIR personal',signedRate(stats.tir.rate),stats.tir.reason]]):'')+
     kpiGuide()+
     `<label><input type="checkbox" ${showClosed?'checked':''} onchange="showClosed=this.checked;selectedAssets.clear();render()"> Incluir cerrados</label>`+(blocks||'<p>Sin posiciones para este filtro.</p>')+
@@ -873,8 +901,8 @@ function dataOverview(){
     if(!balances||carried) issue(cashLabel,8,'Indicar saldo',carried?'Estimación':'Pendiente')
     else if(estimated.length) issue('Saldo interpolado · '+estimated.map(a=>escapeName(a.name)).join(', '),8,'Revisar saldos','Estimación')
     else if(period.history&&!period.sealed&&!store[liquidKey(i)]) issue('Saldo importado pendiente de confirmar para el cierre',8,'Revisar cuentas')
-    const groups=Object.keys(assetGroups).map(key=>{
-      const funds=active.filter(f=>groupOf(f)===key)
+    const groups=Object.keys(baseGroups).map(key=>{
+      const funds=active.filter(f=>baseGroup(f)===key)
       if(!funds.length) return '—'
       const missing=funds.filter(f=>f.value==null)
       if(missing.length) issue('Sin valoración · '+missing.map(f=>escapeName(f.name)).join(', '),12,'Importar')
@@ -936,7 +964,7 @@ function dataOverview(){
   return cards([['Inversiones',valued+' de '+monthsDue,'Meses con valoración'],['Patrimonio',withCash+' de '+monthsDue,'Meses valorados con saldo registrado'],
     ['Saldos por revisar',bank.length,'Incluye estimaciones'],['Activos valorados',active.filter(f=>f.value!=null).length+' de '+active.length,date(end)]])+
     `<p class="footnote">Cobertura hasta ${date(end)}. El mes en curso se excluye de los dos recuentos mensuales. Las valoraciones provisionales cuentan si tienen precio. Un guion indica que no había posiciones abiertas.</p>`+
-    table('Cobertura histórica',['Mes',...Object.values(assetGroups),'Cuentas','Inversiones','Patrimonio','Cierre'],coverage.reverse())+
+    table('Cobertura histórica',['Mes',...Object.values(baseGroups),'Cuentas','Inversiones','Patrimonio','Cierre'],coverage.reverse())+
     table('Antigüedad de precios · '+date(end),['Activo','Fecha','Antigüedad al corte','Fuente'],prices,link(end,1,'Ver inversiones'))+
     (bank.length?`<details class="kpi-guide"><summary>Saldos bancarios por revisar · ${bank.length}</summary>${table('Cuentas',heads,bank)}</details>`:'')+
     (issues.length?table('Incidencias de inversiones · '+issues.length,heads,issues):
@@ -1052,6 +1080,84 @@ function reviewValuation(refresh){
       notice.className='negative'
       notice.textContent='No se ha podido confirmar la operación. Recarga para comprobar los datos.'
     }finally{action.disabled=false}
+  }
+  dialog.showModal()
+}
+
+// La organización visual es independiente del tipo financiero y de los movimientos.
+const layoutKey=()=>personal?'layout':'trial-layout'
+const classKey=f=>(f.asset==='METAL'?'metal/':'class/')+f.isin
+function portfolioLayout(){
+  return store[layoutKey()]?.data??{
+    groups:{...baseGroups},owners:{},
+    categories:{fija:'Renta fija',variable:'Renta variable',oro:'Oro',cripto:'Criptoactivos',cash:'Ahorros líquidos'}
+  }
+}
+function setupGroups(){
+  const {groups,categories}=portfolioLayout()
+  for(const [key,name] of Object.entries(groups)) assetGroups[key]=escapeName(name)
+  Object.assign(allocationOptions,assetGroups,{cash:escapeName(categories.cash)})
+  allocationGroups.clear()
+  Object.keys(allocationOptions).forEach(key=>allocationGroups.add(key))
+}
+function editLabels(field){
+  const layout=structuredClone(portfolioLayout())
+  const labels=layout[field], groups=field==='groups'
+  const dialog=$('dialog')
+  dialog.innerHTML=`<form>
+    <div class="row"><h2 id="detailTitle">${groups?'Grupos de inversión':'Categorías de distribución'}</h2>
+    <button type="button" onclick="this.closest('dialog').close()">Cerrar</button></div>
+    <p>${groups?'Asigna cada activo a un grupo. Se aplica a todos los meses.':'Las categorías nuevas no tienen una caída simulada. Si las usas, la puntuación de riesgo quedará pendiente.'}</p>
+    ${Object.entries(labels).map(([k,v])=>`<label class="row">${escapeName(v)}<input name="${k}" maxlength="40" required value="${escapeName(v)}"></label>`).join('')}
+    <label class="row">${groups?'Nuevo grupo':'Nueva categoría'}<input name="addition" maxlength="40"></label>
+    ${groups?current().funds.map((f,i)=>`<label class="row">${escapeName(f.name)}
+      <select name="owner${i}">${Object.entries(labels).map(([k,v])=>`<option value="${k}" ${groupOf(f)===k?'selected':''}>${escapeName(v)}</option>`).join('')}
+      <option value="new">Nuevo grupo</option></select></label>`).join(''):''}
+    <p role="alert"></p><button class="primary">Guardar</button></form>`
+  const form=dialog.querySelector('form')
+  form.onsubmit=async e=>{
+    e.preventDefault()
+    const values=new FormData(form),error=form.querySelector('[role=alert]')
+    const next=Object.fromEntries(Object.keys(labels).map(k=>[k,values.get(k).trim()]))
+    const addition=values.get('addition').trim(),id='custom'+Date.now()
+    if(addition) next[id]=addition
+    const names=Object.values(next).map(n=>n.toLowerCase())
+    if(names.includes('')||names.length!==new Set(names).size||names.length>50){
+      error.textContent='Usa hasta 50 nombres distintos, sin dejar campos vacíos.'
+      return
+    }
+    const owners={...layout.owners}
+    if(groups) for(const [i,f] of current().funds.entries()){
+      const choice=values.get('owner'+i)
+      if(choice==='new'&&!addition){error.textContent='Indica el nombre del grupo nuevo.';return}
+      owners[f.isin]=choice==='new'?id:choice
+    }
+    if(await persistDemo(layoutKey(),{...layout,owners,[field]:next})){
+      setupGroups()
+      dialog.close()
+      render()
+    }
+  }
+  dialog.showModal()
+}
+function splitAsset(i){
+  const f=current().funds[i],saved=fundClass(f),dialog=$('dialog')
+  const weights=typeof saved==='object'?saved:{[saved]:10000}
+  dialog.innerHTML=`<form><h2 id="detailTitle">Reparto de ${escapeName(f.name)}</h2>
+    <p>Indica porcentajes que sumen el 100 %. Se aplicarán a todos los meses.</p>
+    ${Object.entries(portfolioLayout().categories).filter(([k])=>k!=='cash').map(([k,v])=>
+      `<label class="row">${escapeName(v)} (%)<input type="number" name="${k}" min="0" max="100" step="0.01" value="${(weights[k]||0)/100}"></label>`).join('')}
+    <p role="alert"></p><button type="button" onclick="this.closest('dialog').close()">Cancelar</button>
+    <button class="primary">Guardar reparto</button></form>`
+  const form=dialog.querySelector('form')
+  form.onsubmit=async e=>{
+    e.preventDefault()
+    const parts=Object.fromEntries([...new FormData(form)].filter(([,v])=>+v>0).map(([k,v])=>[k,Math.round(v*100)]))
+    if(Object.values(parts).reduce((s,n)=>s+n,0)!==10000){
+      form.querySelector('[role=alert]').textContent='El reparto debe sumar el 100 %.'
+      return
+    }
+    if(await persistDemo(classKey(f),parts)){dialog.close();render()}
   }
   dialog.showModal()
 }

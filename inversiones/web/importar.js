@@ -45,7 +45,7 @@ async function startImports(){
           <path d="M12 16V3m-5 5 5-5 5 5M3 15v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4"/>
         </svg>
         <h2>${personal?'Arrastra aquí tu CSV':'Arrastra aquí el archivo mensual'}</h2>
-        <small>${personal?'Histórico completo o un solo mes':'Un CSV de operaciones y cierres'} · Hasta 1 MB</small>
+        <small>${personal?'Movimientos, precios y saldos bancarios':'Un CSV de operaciones y cierres'} · Hasta 1 MB</small>
         <input hidden type="file" id="monthly-file" accept=".csv,text/csv">
         <div><button class="primary" id="choose">Elegir archivo</button>
         ${personal?'':'<button id="monthly-example">Probar con un ejemplo</button>'}</div>
@@ -108,22 +108,26 @@ async function startImports(){
         filename=dotFile
       }
       const [header,...lines]=value.split(/\r\n?|\n/)
-      if(![book.examples.mov.split('\n')[0],book.examples.mov.split('\n')[0]+extendedHeader].includes(header)){
-        throw Error(header===book.examples.vl.split('\n')[0]?
-          'Este archivo contiene precios. Puedes cargarlos en Opciones avanzadas.':
-          'No reconozco el formato de movimientos. Pide al asistente que use las instrucciones descargables.')
+      if(personal&&header.startsWith('fecha;cuenta;saldo_eur;')){
+        historyFile=true
+      }else{
+        if(![book.examples.mov.split('\n')[0],book.examples.mov.split('\n')[0]+extendedHeader].includes(header)){
+          throw Error(header===book.examples.vl.split('\n')[0]?
+            'Este archivo contiene precios. Puedes cargarlos en Opciones avanzadas.':
+            'No reconozco el formato de movimientos. Pide al asistente que use las instrucciones descargables.')
+        }
+        const data=lines.filter(s=>s.trim())
+        if(!data.length) throw Error('El archivo no contiene movimientos.')
+        const dates=data.map(s=>s.match(/^"?(\d{4}-\d{2})-\d{2}"?;/)?.[1])
+        const month=dates[0]
+        historyFile=personal&&dates.some(m=>m!==month)
+        if(!month||(!personal&&dates.some(m=>m!==month))){
+          throw Error('Elige un solo mes con fechas AAAA-MM-DD. Para un histórico de varios meses, usa Opciones avanzadas.')
+        }
+        const expected=filename.match(/^MyInvestor-(\d{4}-\d{2})\.csv$/i)?.[1]
+        if(expected&&(expected!==month||historyFile)) throw Error('Las fechas de operación no coinciden con el mes del archivo. Pide al asistente que lo revise.')
+        validateIds('mov',value)
       }
-      const data=lines.filter(s=>s.trim())
-      if(!data.length) throw Error('El archivo no contiene movimientos.')
-      const dates=data.map(s=>s.match(/^"?(\d{4}-\d{2})-\d{2}"?;/)?.[1])
-      const month=dates[0]
-      historyFile=personal&&dates.some(m=>m!==month)
-      if(!month||(!personal&&dates.some(m=>m!==month))){
-        throw Error('Elige un solo mes con fechas AAAA-MM-DD. Para un histórico de varios meses, usa Opciones avanzadas.')
-      }
-      const expected=filename.match(/^MyInvestor-(\d{4}-\d{2})\.csv$/i)?.[1]
-      if(expected&&(expected!==month||historyFile)) throw Error('Las fechas de operación no coinciden con el mes del archivo. Pide al asistente que lo revise.')
-      validateIds('mov',value)
     }catch(err){
       alertUser(err.message)
       return
@@ -341,10 +345,12 @@ async function startImports(){
     const flagged=d.changes.filter(x=>x.status==='new'&&x.notes.length).length
     const rows=d.changes.map(x=>{
       const r=x.row
-      return [(labels[x.source]||'Otros cierres')+' · '+x.line,esc(r?.referencia||r?.fecha_vl||r?.['Fecha fiscal']||'—'),
+      const month=r?.tipo==='SALDO'&&r.fecha_operacion.slice(0,7)
+      const notice=month&&store['personal/'+month]?'Este mes usa los saldos manuales. El CSV queda como referencia.':''
+      return [(month?'Saldo':labels[x.source]||'Otros cierres')+' · '+x.line,esc(r?.tipo==='SALDO'?r.fecha_operacion+' · '+r.fondo:r?.referencia||r?.fecha_vl||r?.['Fecha fiscal']||'—'),
         esc(r?.isin||'—'),x.source==='extra'&&r?quoteAmount(r):eur(r?.neto??r?.precio??r?.['Valor de mercado']),
         `<strong class="csv-${x.status}">${status[x.status]}</strong>`,
-        `<div class="csv-reason">${esc([x.detail,...(x.notes||[])].filter(Boolean).join(' '))}</div>`]
+        `<div class="csv-reason">${esc([notice,x.detail,...(x.notes||[])].filter(Boolean).join(' '))}</div>`]
     })
     const balances=d.changed.map(m=>{
       const a=book.periods.find(p=>p.month===m), b=d.periods.find(p=>p.month===m)
@@ -358,6 +364,7 @@ async function startImports(){
       ${d.undo?'<p>Se recuperará el estado anterior del histórico. Se conserva el registro de los lotes.</p>':
         `<div class="csv-kpis">${card('Nuevas',n('new'))}${card('Duplicadas',n('duplicate'))}${card('Correcciones',n('correction'))}${card('Nuevas con avisos',flagged)}${card('Líneas con error',n('error'))}</div>`}
       ${reviewMessages(d)}
+      ${d.changes.some(x=>x.row?.tipo==='SALDO')?'<p>Los meses editados a mano conservan sus saldos. Si faltan otras cuentas, el patrimonio de ese mes será parcial.</p>':''}
       ${d.errors.length?'':balances.length?grid(['Mes','Anterior','Nuevo cierre','Variación','Entradas','Salidas','Resultado','Acumulado'],balances):
          `<p>${d.canSave?'Sin cambios de valoración.':'Sin novedades. Las filas duplicadas se omiten.'}</p>`}
       ${rows.length?`<details ${d.errors.length?'open':''}><summary>Revisar líneas (${rows.length})</summary>${grid(['Origen · línea','Referencia / fecha','ISIN','Importe / VL','Estado','Observaciones'],rows)}</details>`:''}

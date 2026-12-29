@@ -1,5 +1,7 @@
 """Libro de demostración. Cada lote confirmado conserva una instantánea inmutable."""
 import csv
+import io
+from datetime import date, timedelta
 import hashlib
 import json
 from pathlib import Path
@@ -45,6 +47,47 @@ def read(conn, revision, cutoff=0):
                 extra=book.get('extra',[]),records={k:book[k] for k in HEADERS}, **summary(book))
 
 
+def balance_csv(text, book):
+    """Adapt compact account statements to reversible SALDO entries."""
+    source=csv.reader(io.StringIO(text),delimiter=';',strict=True)
+    header=next(source)
+    if header not in (['fecha','cuenta','saldo_eur','estado'],['fecha','cuenta','saldo_eur','estado','tipo']):
+        raise ValueError('Cabecera de saldos incorrecta.')
+    out=io.StringIO()
+    out.write(HEADERS['mov']+'\n')
+    writer=csv.writer(out,delimiter=';')
+    aliases={(r['cartera'],r['fondo'].lower()):r['isin'] for x in book.get('extra',[])
+             if (r:=x['row'])['tipo']=='SALDO'}
+    seen=set()
+    skipped=[]
+    for cells in source:
+        if not cells:
+            continue
+        if len(cells)!=len(header):
+            raise ValueError(f'Fila de saldos incompleta en línea {source.line_num}.')
+        day,name,value,state,*kind=[c.strip() for c in cells]
+        try:
+            when=date.fromisoformat(day)
+        except ValueError:
+            raise ValueError(f'Fecha inválida en línea {source.line_num}. Usa AAAA-MM-DD.') from None
+        if state.lower().startswith(('provisional','estimad','interpolad')):
+            skipped.append(day)
+            continue
+        if (state.lower() not in ('cierre','registrado','reconstruido al cierre','real')
+                or when.year>2100 or when>=date.today() or (when+timedelta(days=1)).month==when.month):
+            raise ValueError(f'Comprueba el estado y la fecha de fin de mes en línea {source.line_num}.')
+        account=(kind[0] if kind else 'Corriente',name.lower())
+        key=(account,day[:7])
+        if key in seen:
+            raise ValueError(f'Saldo repetido para la misma cuenta en {day[:7]}.')
+        seen.add(key)
+        alias=aliases.get(account) or 'CTA-'+hashlib.sha256('|'.join(account).encode()).hexdigest()[:20].upper()
+        writer.writerow([day,'',account[0],'Extracto','SALDO',alias,name,'',value.replace(',','.'),'EUR']+['']*7)
+    if not seen:
+        raise ValueError('No hay cierres para importar. Se omiten estimaciones y saldos provisionales.')
+    return out.getvalue(),skipped
+
+
 def apply_rows(book, data, batch, private=False):
     files = data['files']
     es = data.get('es', False)
@@ -57,7 +100,13 @@ def apply_rows(book, data, batch, private=False):
     grouped = {}
     for kind, text in files.items():
         try:
-            rows = parse(kind,text,es,attached.strip().upper(),private=private)
+            skipped=[]
+            compact=private and kind=='mov' and text.lstrip('\ufeff').startswith('fecha;cuenta;saldo_eur;')
+            if compact:
+                text,skipped=balance_csv(text.lstrip('\ufeff'),book)
+            rows = parse(kind,text,False if compact else es,attached.strip().upper(),private=private)
+            if skipped and 'notes' in rows[0]:
+                rows[0]['notes'].append('Saldos provisionales o estimados omitidos · '+', '.join(skipped))
         except (ValueError,csv.Error) as exc:
             changes.append(dict(source=kind,line=1,status='error',detail=str(exc)))
             continue

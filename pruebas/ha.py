@@ -249,6 +249,40 @@ def private_import(page,base):
     }""")==[185,4,185,5,True,True,True]
 
 
+    page.get_by_text('Editar categorías',exact=True).click()
+    page.fill('dialog input[name=addition]','Temática')
+    page.click('dialog button.primary')
+    page.wait_for_selector('dialog',state='hidden')
+    page.locator('tr').filter(has_text='Cotizado').get_by_text('Repartir %').click()
+    page.fill('dialog [name=cripto]','0')
+    page.fill('dialog [name=fija]','40')
+    page.fill('dialog [name=variable]','50')
+    page.click('dialog button.primary')
+    assert '100 %' in page.inner_text('dialog [role=alert]')
+    page.fill('dialog [name=variable]','60')
+    page.click('dialog button.primary')
+    page.wait_for_selector('dialog',state='hidden')
+    page.evaluate('go(1)')
+    page.get_by_text('Editar grupos',exact=True).click()
+    page.fill('dialog input[name=addition]','Selección')
+    page.locator('dialog label').filter(has_text='Cotizado').locator('select').select_option('new')
+    page.click('dialog button.primary')
+    page.wait_for_selector('dialog',state='hidden')
+    assert 'Selección · 1' in page.inner_text('#content')
+    page.evaluate('go(6)')
+    assert page.evaluate("""() => distributionFor(end,new Set([Object.keys(assetGroups).at(-1)])).parts.map(p=>p.amount)""")==[24,36]
+    page.click('#import-now')
+    balances='fecha;cuenta;saldo_eur;estado\n2024-02-29;Prueba;123.45;Cierre\n2024-04-15;Prueba;88;Provisional'
+    page.set_input_files('#monthly-file',dict(name='saldos.csv',mimeType='text/csv',buffer=balances.encode()))
+    page.wait_for_selector('#reviewed')
+    assert 'omitidos' in page.inner_text('#review')
+    page.check('#reviewed')
+    page.click('#confirm')
+    page.wait_for_selector('#csv-saved')
+    page.evaluate("selectPeriod('2024-02');go(8)")
+    assert page.evaluate('cash(end)')==123.45
+
+
 def ingress(db,user,private=False):
     with servidor.make_server(db,0,ingress_user=user,private=private) as http, sync_playwright() as pw:
         worker=threading.Thread(target=http.serve_forever,daemon=True)
@@ -327,9 +361,9 @@ def private_history(folder):
     denied(False)
     data=servidor.funds(db,private=True)
     assert len(data['periods'])==3
-    assert len(data['history'])==2 and len(data['extra'])==8
+    assert len(data['history'])==3 and len(data['extra'])==9
     assert data['sealed']['2024-03']
-    assert set(servidor.state(db,private=True))=={'personal/2024-03','class/ZZTEST000038'}
+    assert set(servidor.state(db,private=True))=={'personal/2024-03','class/ZZTEST000038','layout'}
     with patch.object(servidor,'finect_quote',side_effect=OSError), patch.object(servidor,'market_page',side_effect=OSError):
         retry=servidor.funds(db,dict(action='quotes',revision=data['revision']),private=True)
         assert retry['live']==data['live'] and retry['periods']==data['periods']

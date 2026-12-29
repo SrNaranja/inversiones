@@ -46,3 +46,9 @@ fecha_operacion;fecha_valor;cartera;referencia;tipo;isin;fondo;participaciones;p
 2024-03-28;;Demo;Ejemplo ficticio;ACCION;XX0000000052;Acción demo;;85;USD;;;;;;;
 2024-03-28;;Demo;Ejemplo ficticio;INDICE;XX0000000060;Índice demo;;3200;EUR;;;;;;;
 2024-03-28;;Demo;Ejemplo ficticio;FX;XX0000000078;USD a EUR;;0.92;USD;;;;;;;
+
+Saldos bancarios en archivo independiente (cartera privada)
+fecha;cuenta;saldo_eur;estado
+2025-01-31;Cuenta ejemplo;123.45;Cierre
+
+Usa el último día del mes ya terminado, alias estable sin datos bancarios, saldo en euros sin miles y estado Cierre, Real, Registrado o Reconstruido al cierre. Se omiten provisionales y estimaciones. Tipo predeterminado Corriente. Puedes añadir una quinta columna tipo con Corriente o Ahorro. Una fila por cuenta, tipo y mes. No incluyas gastos ni números de cuenta.
