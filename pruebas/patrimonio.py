@@ -67,7 +67,7 @@ def exercise(p,url):
     p.locator('#confirm-remove').click()
     p.locator('dialog').wait_for(state='hidden')
     assert '34.000,25' in p.inner_text('.wealth')
-    p.locator('nav').get_by_text('Informes',exact=True).click()
+    p.locator('nav').get_by_text('Datos e informes',exact=True).click()
     assert '82.640,25' in p.inner_text('pre')
     p.locator('nav').get_by_text('Patrimonio',exact=True).click()
     switch('Cuentas')

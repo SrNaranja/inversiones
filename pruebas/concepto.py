@@ -75,7 +75,7 @@ def check_page(page,url):
     nav('Movimientos')
     assert sum(amount_list(page.locator('tbody td:last-child'))) == 500
     check_width(page)
-    nav('Informes')
+    nav('Datos e informes')
     assert '48.640' in page.inner_text('pre') and '59.890' in page.inner_text('pre')
     check_width(page)
     nav('Patrimonio')

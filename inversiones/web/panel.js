@@ -6,10 +6,10 @@ const tone = n => n<0?'negative':'positive'
 const months = 'Enero Febrero Marzo Abril Mayo Junio Julio Agosto Septiembre Octubre Noviembre Diciembre'.split(' ')
 const date = i => ledger?monthLabel(ledger.periods[i].month):months[(i+11)%12]+' '+(2023+Math.ceil(i/12))
 const dot = i => `<span class="dot" style="background:${palette[i]}"></span>`
-const titles = ['Resumen','Inversiones','Movimientos','Informes','Patrimonio','Comparativa','Distribución','Riesgo','Cuentas','Planificación','Rentabilidad','Calendario','Importar CSV']
+const titles = ['Resumen','Inversiones','Movimientos','Datos e informes','Patrimonio','Comparativa','Distribución','Riesgo','Cuentas','Planificación','Rentabilidad','Calendario','Importar CSV']
 const routes = ['resumen','inversiones','movimientos','informes','patrimonio','comparar','reparto','riesgo','cuentas','objetivos','rentabilidad','calendario','importar']
 const sections = [0,1,10,2,4,9,3]
-const subpages = {2:[2,12],10:[10,5,7,11],4:[4,6,8]}
+const subpages = {3:[3,12],10:[10,5,7,11],4:[4,6,8]}
 function currentPage(){
   const slug=location.hash.slice(1)
   if(slug==='planificacion') return 9
@@ -17,9 +17,9 @@ function currentPage(){
 }
 let end=24, range=12, page=currentPage(), filter=-1
 let order='value', direction=-1
-function go(i,type=-1){
+function go(i,type=-1,dataStatus=false){
   filter=type
-  if(page!==i) window.history.pushState(null,'','#'+routes[i])
+  if(page!==i||dataStatus!==!!history.state?.dataStatus) history.pushState({dataStatus},'','#'+routes[i])
   page=i
   render()
   scrollTo(0,0)
@@ -198,26 +198,32 @@ p.onpointermove=e=>show(a+Math.round((e.clientX-p.getBoundingClientRect().left-5
 function render(){
   if(!loadedDemo) return
   const active=sections.find(i=>i===page||subpages[i]?.includes(page))
-  $('nav').innerHTML=sections.map(i=>`<button ${active===i?'aria-current="page" class="on"':''} onclick="go(${i})">${titles[i]}</button>`).join('')
+  $('nav').innerHTML=sections.map(i=>`<button ${active===i?'aria-current="page" class="on"':''} onclick="go(${i}${i===3&&ledger?',-1,true':''})">${titles[i]}</button>`).join('')
   $('h1').textContent=page===0?'Mi cartera':titles[active]
   document.title='Inversiones · '+titles[page]
   const empty=personal&&!ledger
   $('.date').hidden=empty
+  const status=page===3&&ledger&&history.state?.dataStatus
+  const dataTabs=active===3?`<div class="wealth-tabs" role="group" aria-label="Datos e informes">
+    <button onclick="go(3,-1,true)" aria-pressed="${!!status||empty&&page===3}" ${!ledger?'disabled':''}>Estado de los datos</button>
+    <button onclick="go(12)" aria-pressed="${page===12}">Importar</button>
+    <button onclick="go(3)" aria-pressed="${page===3&&!status&&!empty}" ${empty?'disabled':''}>Informes</button></div>`:''
   if(empty && page!==12){
     $('#statusLine').textContent='Cartera privada'
-    $('#content').innerHTML='<section><h2>Sin cierres guardados</h2><p>Importa tu primer CSV o pulsa Ver demo para explorar la aplicación.</p><button class="primary" onclick="go(12)">Importar CSV</button></section>'
+    $('#content').innerHTML=dataTabs+'<section><h2>Sin cierres guardados</h2><p>Importa tu primer CSV o pulsa Ver demo para explorar la aplicación.</p><button class="primary" onclick="go(12)">Importar CSV</button></section>'
     return
   }
   const coverage=ledger?bookStatus():page===5?'Índices simulados en EUR':accountCoverage(end)
   $('#statusLine').textContent=ledger?coverage:'Cierre del '+new Date(2024,end,0).toLocaleDateString('es-ES')+' · '+coverage
-  if(page===12) $('#statusLine').textContent=tour?'Ejemplo temporal':personal?'Fondos · Cartera privada':'Fondos · Entorno de prueba'
+  if(page===12) $('#statusLine').textContent=tour?'Ejemplo temporal':personal?'Cartera privada':'Entorno de prueba'
   const views=ledger?bookViews:[homePage,investmentPage,movements,report,patrimony,comparison,allocationPage,riskDetails,accountPage,planningPage,performancePage,calendarPage,importPage]
-  const tabs=subpages[active]?.map(i=>{
-    const label=i===2?(ledger?'Histórico':'Del mes'):i===4?'General':i===10?'Evolución':titles[i]
+  const tabs=active!==3&&subpages[active]?.map(i=>{
+    const label=i===4?'General':i===10?'Evolución':titles[i]
     return `<button onclick="go(${i})" aria-pressed="${page===i}">${label}</button>`
   }).join('')
   document.body.dataset.view=routes[page]
-  $('#content').innerHTML=(tabs?`<div class="wealth-tabs" role="group" aria-label="${titles[active]}">${tabs}</div>`:'')+views[page]()
+  const navigation=tabs?`<div class="wealth-tabs" role="group" aria-label="${titles[active]}">${tabs}</div>`:dataTabs
+  $('#content').innerHTML=navigation+(status?dataOverview():views[page]())
   if(ledger&&page===2) filterMoves()
   if(page===12) startImports()
   else if(personal&&ledger&&[0,1,4].includes(page)) $('#content').insertAdjacentHTML('afterbegin',valuationControls())

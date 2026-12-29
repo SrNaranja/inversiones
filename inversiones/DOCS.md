@@ -2,6 +2,14 @@
 
 La aplicación abre la cartera privada del usuario autorizado. **Ver demo** carga tres años de datos ficticios en memoria.
 
+## Datos e informes
+
+**Estado de los datos** revisa el histórico importado hasta el mes seleccionado. Pulsa un mes para abrir el Resumen o el estado de las cuentas para revisar sus saldos. La tabla distingue la cobertura del cierre confirmado. Un guion indica que no había posiciones abiertas en ese grupo. Un saldo anterior procede de otro mes y un saldo interpolado se estima entre dos observaciones.
+
+La antigüedad de cada precio se mide hasta el final del mes elegido o hasta la fecha de consulta en Actual. Los indicadores se evalúan desde el inicio. La TWR estricta solo se calcula para cierres con valoraciones suficientes. El diagnóstico no puede detectar operaciones o cuentas que nunca se hayan registrado.
+
+**Importar** reúne el CSV mensual, el histórico, precios y saldos. También se abre desde **Importar CSV** en la cabecera. **Informes** conserva la copia y las descargas del mes seleccionado. Consulta el histórico y revisa traspasos en **Movimientos**.
+
 ## Grupos de inversiones
 
 En **Inversiones**, pulsa la cabecera de cada grupo para plegar su tabla. La rentabilidad de cada grupo divide su plusvalía latente entre el coste de sus posiciones abiertas. Si falta una valoración, el resultado del grupo queda pendiente. Puedes marcar posiciones de varios grupos para ver sus indicadores conjuntos.

@@ -712,8 +712,7 @@ function bookMovements(){
       <label>Operación<select name="kind"><option value="">Todas</option>${Object.entries(kindLabel).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select></label>
       <label>Desde<input type="date" name="from"></label><label>Hasta<input type="date" name="to"></label>
       <button type="button" onclick="this.form.reset();allMovements=true;filterMoves()">Limpiar filtros</button></form>
-      <small>Los filtros solo afectan a la tabla. Pulsa el fondo para ver la referencia y el detalle.</small><div id="movementResults"></div>
-      <button class="primary" onclick="go(12)">Importar CSV</button>`
+      <small>Los filtros solo afectan a la tabla. Pulsa el fondo para ver la referencia y el detalle.</small><div id="movementResults"></div>`
 }
 function bookPlan(){
   const p=current(), available=hasCash(end)?Math.max(0,cash(end)-plan.reserva):null
@@ -856,6 +855,75 @@ function bookChart(){
   plot.onpointermove=plot.onpointerdown=e=>show(Math.round((e.clientX-plot.getBoundingClientRect().left-65)*(list.length-1)/w))
   plot.onblur=plot.onpointerleave=()=>tip.hidden=true
   plot.onkeydown=e=>{if(['ArrowLeft','ArrowRight'].includes(e.key)) show(idx+(e.key==='ArrowLeft'?-1:1))}
+}
+// Diagnóstico de solo lectura. Comparte las valoraciones y saldos del panel.
+function dataOverview(){
+  const p=current(), list=ledger.periods.slice(0,end+1)
+  const link=(i,target,label)=>`<button class="link" onclick="selectPeriod('${list[i].month}');go(${target})">${label} →</button>`
+  const issues=[], transfers=new Set(), totals={Completo:0,Pendiente:0,Provisional:0}
+  const coverage=list.map((period,i)=>{
+    const active=period.funds.filter(f=>!f.closed)
+    const balances=balancesFor(i)
+    const estimated=balances?.filter(a=>a.estimated)||[]
+    const carried=period.live&&!!latestBalance(i)
+    const cashLabel=!balances?'Sin saldo registrado':carried?'Saldo anterior':estimated.length?'Con interpolación':balances.length?'Registrado':'Sin cuentas'
+    const issue=(text,target,label)=>issues.push([date(i),text,link(i,target,label)])
+    if(!balances||carried) issue(cashLabel,8,'Indicar saldo')
+    else if(estimated.length) issue('Saldo interpolado · '+estimated.map(a=>escapeName(a.name)).join(', '),8,'Revisar saldos')
+    else if(period.history&&!period.sealed&&!store[liquidKey(i)]) issue('Saldo importado pendiente de confirmar para el cierre',8,'Revisar cuentas')
+    const groups=Object.keys(assetGroups).map(key=>{
+      const funds=active.filter(f=>groupOf(f)===key)
+      if(!funds.length) return '—'
+      const missing=funds.filter(f=>f.value==null)
+      if(missing.length) issue('Sin valoración · '+missing.map(f=>escapeName(f.name)).join(', '),12,'Importar')
+      const previous=funds.filter(f=>f.value!=null&&f.date&&f.date.slice(0,7)<period.month)
+      if(previous.length) issue('Valoración de otro mes · '+previous.map(f=>escapeName(f.name)).join(', '),key==='funds'?0:12,key==='funds'?'Revisar precios':'Importar')
+      return (funds.length-missing.length)+' de '+funds.length+(previous.length?' · Anterior':'')
+    })
+    for(const msg of period.issues){
+      if(reviewDate(msg)||transfers.has(msg)) continue
+      transfers.add(msg)
+      issue(escapeName(msg),2,'Revisar traspaso')
+    }
+    const incomplete=period.closing==null||period.missing.length||!balances
+    const provisional=period.provisional||period.oldest||estimated.length||carried||period.sealed===false
+    const state=period.live?'En curso':incomplete?'Pendiente':provisional?'Provisional':'Completo'
+    if(!period.live) totals[state]++
+    return [link(i,0,date(i)),...groups,link(i,8,cashLabel),state,periodState(period)]
+  })
+  const unclassified=new Map()
+  list.forEach((period,i)=>period.funds.forEach(f=>{
+    if(!f.closed&&fundClass(f)==='pendiente') unclassified.set(f.isin,[i,f.name])
+  }))
+  for(const [i,name] of unclassified.values()) issues.push([date(i),'Sin clasificar · '+escapeName(name),link(i,6,'Clasificar')])
+  const active=p.funds.filter(f=>!f.closed)
+  const prices=active.map(f=>{
+    const days=f.date?Math.round((periodClose(p)-Date.parse(f.date))/86400000):null
+    return [escapeName(f.name),localDay(f.date),days==null?'Pendiente':days+' días',escapeName(f.source||'—')]
+  })
+  const {growth,tir}=periodStats(windowFor('0'))
+  const status=p.live||p.provisional||p.oldest||p.sealed===false?'Provisional':'Disponible'
+  const kpi=(title,value,reason,note=status)=>[title,value==null?'Pendiente':note,value==null?reason:'']
+  const risk=bookRisk(end,true)
+  const indicators=[
+    kpi('Valor de inversiones',p.closing,'Revisa precios y traspasos'),
+    kpi('Patrimonio total',netWorth(end),hasCash(end)?'Falta la valoración de inversiones':'Falta el saldo de cuentas',
+      latestBalance(end)||accountsAt(end).some(a=>a.estimated)?'Provisional':status),
+    kpi('Beneficio desde el inicio',p.cumulative,'Falta una valoración'),
+    kpi('Rentabilidad simple',p.latentRate,'Requiere posiciones valoradas con coste de adquisición'),
+    kpi('Rentabilidad enlazada',growth,'Faltan tasas mensuales consecutivas',list.some(x=>x.provisional||x.live||x.oldest)?'Provisional':'Aproximada'),
+    kpi('TIR personal',tir.rate,escapeName(tir.reason)),
+    p.live?['TWR acumulada','Solo cierres','Consulta un mes anterior']:kpi('TWR acumulada',p.twr,escapeName(p.twrNote||'Revisa los cierres')),
+    kpi('Riesgo patrimonial',risk,'Comprueba saldos, valoraciones, clasificación y efectivo en tránsito','Simulación')
+  ]
+  return cards([['Meses completos',totals.Completo,'Con valoración y saldo'],['Pendientes',totals.Pendiente,'Faltan datos'],
+    ['Provisionales',totals.Provisional,'Estimaciones o avisos'],['Activos valorados',active.filter(f=>f.value!=null).length+' de '+active.length,date(end)]])+
+    `<p class="footnote">Histórico hasta ${date(end)}. El mes en curso queda fuera de los recuentos. La cobertura indica activos valorados sobre posiciones abiertas. Un guion indica que no había posiciones. Un mes completo puede estar sin cerrar.</p>`+
+    table('Cobertura histórica',['Mes',...Object.values(assetGroups),'Cuentas','Datos','Cierre'],coverage.reverse())+
+    table('Antigüedad de precios · '+date(end),['Activo','Fecha','Antigüedad al corte','Fuente'],prices,link(end,1,'Ver inversiones'))+
+    (issues.length?table('Incidencias · '+issues.length,['Mes','Detalle','Acción'],issues):
+      '<section><h2>Incidencias</h2><p>Sin incidencias detectadas en los datos registrados.</p></section>')+
+    table('Indicadores desde el inicio · '+date(end),['Indicador','Estado','Motivo'],indicators)
 }
 function bookReport(){
   const p=current()

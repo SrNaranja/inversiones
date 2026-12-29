@@ -1,3 +1,10 @@
+# Inversiones · 0.11.0-beta.18
+
+- Datos e informes reúne Estado de los datos, Importar e Informes. Movimientos conserva el histórico y la revisión de traspasos.
+- El diagnóstico muestra cobertura mensual, saldos, antigüedad y fuente de precios, incidencias con accesos directos e indicadores disponibles o pendientes.
+- Actualiza con copia de seguridad. Se conservan los datos y la configuración sin reimportar.
+- Pruebas Cloud con datos ficticios, navegación móvil, exportación, migración, restauración e Ingress simulado. Pendiente comprobar en HAOS físico.
+
 # Inversiones · 0.11.0-beta.17
 
 - Distribución permite activar o desactivar Ahorros líquidos independientemente de los tres grupos de inversiones.

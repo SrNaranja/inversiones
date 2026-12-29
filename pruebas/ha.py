@@ -91,6 +91,23 @@ def private_import(page,base):
     page.reload()
     page.wait_for_selector('.dashboard')
     assert page.evaluate('current().live')
+    page.locator('nav').get_by_text('Datos e informes').click()
+    assert 'Cobertura histórica' in page.inner_text('#content')
+    assert 'Sin valoración' in page.inner_text('#content')
+    assert 'Solo cierres' in page.inner_text('#content')
+    page.set_viewport_size(dict(width=390,height=844))
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    page.set_viewport_size(dict(width=1280,height=850))
+    assert 'Sin saldo registrado' in page.inner_text('#content')
+    page.locator('.wealth-tabs').get_by_text('Informes',exact=True).click()
+    assert page.locator('pre').count()==1
+    page.locator('.wealth-tabs').get_by_text('Importar').click()
+    page.wait_for_selector('#choose')
+    page.locator('.wealth-tabs').get_by_text('Estado de los datos').click()
+    page.get_by_text('Febrero 2024 →',exact=True).click()
+    assert page.evaluate('current().month')=='2024-02'
+    page.select_option('.date select',index=0)
+    assert page.evaluate('current().live')
     def mock_price(code):
         return dict(isin=code,fecha_vl='2024-04-30',precio='120' if code.endswith('12') else '60',
                     divisa='EUR',tipo='VL',fuente='Finect')

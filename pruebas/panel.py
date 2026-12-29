@@ -29,7 +29,7 @@ def panel(p, url):
     p.select_option('.date select','13')
     assert p.locator('.future').count()==11
     assert '800,00' in p.locator('.annual-total').last.inner_text()
-    p.locator('nav').get_by_text('Informes').click()
+    p.locator('nav').get_by_text('Datos e informes').click()
     with p.expect_download() as download:
         p.get_by_text('Descargar CSV').click()
     assert len(download.value.path().read_text().splitlines())==7
