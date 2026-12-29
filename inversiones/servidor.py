@@ -109,6 +109,8 @@ def valid(key, data, private=False):
                 and all(type(data[k]) in (int,float) and 0 <= data[k] <= v for k,v in limits.items())
                 and integer(data['indice'],6) and integer(data['meses'],120)
                 and math.isclose(sum(data[k] for k in ('fija','variable','liquido')),100))
+    if isinstance(key,str) and key.startswith(('review/' if private else 'trial-review/')+'Importes distintos en el traspaso '):
+        return len(key)<=1024 and integer(data,2**53-1)
     if isinstance(key,str) and key.startswith('class/') and (valid_isin(key[6:]) if private else re.fullmatch('XX[A-Z0-9]{10}',key[6:])):
         return data in ('fija','variable','pendiente')
     if not isinstance(key,str) or not isinstance(data,list) or len(data)>100:
@@ -140,7 +142,7 @@ def state(path, update=None, *, private=False):
         if update is None:
             result = {}
             for key, body, rev in conn.execute('SELECT key,body,revision FROM settings'):
-                if key.startswith(('snapshot/','quote/')) or key=='private_start' or (private and key.startswith(('accounts/','sample-','class/XX','liquid/'))):
+                if key.startswith(('snapshot/','quote/')) or key=='private_start' or (private and key.startswith(('accounts/','sample-','class/XX','liquid/','trial-review/'))):
                     continue
                 data=json.loads(body)
                 if not valid(key,data,private):
@@ -334,7 +336,7 @@ def prepare_personal(db):
         if conn.execute("SELECT 1 FROM settings WHERE key='private_start'").fetchone():
             return
         for key, in conn.execute("SELECT key FROM settings UNION SELECT key FROM revisions"):
-            if not (key=='plan' or key.startswith(('accounts/','sample-','class/XX','liquid/'))):
+            if not (key=='plan' or key.startswith(('accounts/','sample-','class/XX','liquid/','trial-review/'))):
                 raise ValueError('Ajustes desconocidos. Se conserva la base sin cambios.')
         for body, in conn.execute('SELECT body FROM fund_batches'):
             book=json.loads(body)

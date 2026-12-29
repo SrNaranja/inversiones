@@ -1,3 +1,10 @@
+# 0.11.0-beta.10
+
+- Movimientos incorpora búsqueda, filtros, ordenación y precio por unidad. Pulsa el fondo para ver la referencia. Puedes marcar diferencias como revisadas y reabrirlas sin modificar la contabilidad.
+- Inversiones conserva fechas e importes en una línea, distingue los resultados por color y muestra las participaciones completas en la ficha.
+- Patrimonio separa cuentas e inversiones por valor y peso. Distingue la distribución completa de la valoración provisional y explica cuándo faltan saldos para la gráfica.
+- Activa la copia de seguridad antes de actualizar. No necesitas reimportar movimientos.
+
 # 0.11.0-beta.9
 
 - Inversiones muestra el coste medio, el capital invertido y la plusvalía en euros y porcentaje de las posiciones abiertas. La ficha separa ventas, traspasos e histórico.

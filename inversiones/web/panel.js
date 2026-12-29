@@ -218,6 +218,7 @@ function render(){
   }).join('')
   document.body.dataset.view=routes[page]
   $('#content').innerHTML=(tabs?`<div class="wealth-tabs" role="group" aria-label="${titles[active]}">${tabs}</div>`:'')+views[page]()
+  if(ledger&&page===2) filterMoves()
   if(page===12) startImports()
   else if(personal&&ledger&&[0,1,4].includes(page)) $('#content').insertAdjacentHTML('afterbegin',valuationControls())
   if($('.plot')) chart()

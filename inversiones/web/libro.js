@@ -108,7 +108,7 @@ function investmentLabel(p){
     return oldest?'VL más antiguo · '+Math.round((Date.parse(p.asOf)-Date.parse(oldest))/86400000)+' días':'Sin precios'
   }
   if(p.oldest) return 'VL más antiguo · '+localDay(p.oldest)
-  return p.provisional?'Provisional · Revisar traspasos':coverageLabel(p)
+  return p.provisional?(pendingTransfers(p)?'Provisional · Revisar traspasos':'Provisional · Diferencias revisadas'):coverageLabel(p)
 }
 function coverageLabel(p){
   const active=p.funds.filter(f=>!f.closed)
@@ -122,12 +122,12 @@ function bookStatus(){
 function bookAlerts(){
   const p=current(), list=[]
   if(p.missing.length) list.push([12,p.live?'Faltan precios':'Completar precios de cierre'])
-  if(p.issues.length) list.push([2,'Traspasos pendientes de conciliar'])
+  if(pendingTransfers(p)) list.push([2,'Traspasos pendientes de conciliar'])
   if(!hasCash(end)) list.push([8,'Indicar saldo de cuentas'])
   if(p.funds.some(x=>!x.closed&&fundClass(x)==='pendiente')) list.push([6,'Clasificar fondos'])
   const note=p.provisional?'<p class="footnote">'+(p.oldest?'Estimación con los últimos precios disponibles. ':'')+
     (p.issues.length?'Resultados provisionales. Las diferencias entre traspasos pueden afectar al beneficio y la rentabilidad.':'')+'</p>':''
-  return list.length?note+`<aside class="alerts">${list.map(([i,text])=>`<button onclick="go(${i})">${text} →</button>`).join('')}</aside>`:''
+  return list.length?note+`<aside class="alerts">${list.map(([i,text])=>`<button onclick="go(${i})">${text} →</button>`).join('')}</aside>`:note
 }
 function distributionFor(t){
   const p=ledger.periods[t]
@@ -149,7 +149,7 @@ function distributionFor(t){
 function bookMix(){
   const {parts,total}=distributionFor(end)
   const unknown=current().funds.some(f=>!f.closed&&(f.value==null||fundClass(f)==='pendiente'))
-  const complete=netWorth(end)!=null&&!unknown&&!current().provisional
+  const complete=netWorth(end)!=null&&!unknown
   return `<section class="summary-mix"><div class="row"><h2>Distribución${complete?'':' parcial'}</h2><button class="link" onclick="go(6)">Ver detalle →</button></div>
     <div class="summary-donut" style="background:${total?'conic-gradient('+allocationGradient(parts)+')':'#ebe9e8'}">
       <button onclick="go(6)"><strong>${total&&!unknown?pct(parts[1].weight):'—'}</strong><small>Renta variable</small></button>
@@ -244,11 +244,16 @@ async function zeroCash(){
   if(!accountsAt(end).length&&await persistDemo(liquidKey(end),[])) render()
 }
 function bookWealth(){
-  const list=current().funds.filter(f=>!f.closed).map(f=>[escapeName(f.name),'Fondo',amount(f.value)])
-  if(+current().transit) list.push(['Traspasos internos','En tránsito',amount(current().transit)])
-  for(const a of accountsAt(end)) list.push([escapeName(a.name),a.type,money(a.cents/100)])
+  const p=current(), total=netWorth(end)
+  const funds=p.funds.filter(f=>!f.closed).map(f=>[escapeName(f.name),num(f.value)])
+  if(+p.transit) funds.push(['En tránsito',+p.transit])
+  const accounts=accountsAt(end).map(a=>[escapeName(a.name)+' · '+a.type,a.cents/100])
+  const rows=list=>list.sort((a,b)=>(b[1]??-1)-(a[1]??-1)).map(([name,value])=>
+    [name,amount(value),total>0&&value!=null?pct(100*value/total):'—'])
+  const heads=['Posición','Valor','Peso en patrimonio']
   return `<div class="dashboard">${wealthStrip()}<div class="quick-charts">${evolution()}${bookMix()}</div>${bookAlerts()}</div>`+
-    table('Patrimonio financiero',['Posición o cuenta','Tipo','Valor'],list,'<button class="link" onclick="go(8)">Editar saldos →</button>')
+    table('Inversiones',heads,rows(funds))+
+    table('Cuentas bancarias',['Cuenta',...heads.slice(1)],rows(accounts),'<button class="link" onclick="go(8)">Editar saldos →</button>')
 }
 async function classify(i,el){
   const f=current().funds[i]
@@ -285,6 +290,11 @@ function sortFund(k){
   fundOrder=k
   render()
 }
+function compactUnits(units){
+  const n=Number(units)
+  return n>0&&n<0.0005?units.replace('.',','):n.toLocaleString('es-ES',{maximumFractionDigits:3})
+}
+const colored=(v,format=change)=>v==null||!Number(v)?format(v):`<span class="${tone(v)}">${format(v)}</span>`
 function bookInvestments(){
   const p=current()
   const labels=[['name','Fondo'],['units','Unidades'],['price','VL (€)'],['date','Fecha VL'],['value','Valor'],['weight','Peso'],['latent','Plusvalía latente'],['latentRate','Rentabilidad'],['invested','Capital invertido'],['average','Coste medio'],['profit','Mes'],['gain','Histórico']]
@@ -296,37 +306,92 @@ function bookInvestments(){
   })
   const headers=labels.map(([k,label])=>`<button onclick="sortFund('${k}')">${label}${fundOrder===k?fundDirection===1?' ↑':' ↓':''}</button>`)
   const rows=positions.map(f=>[`<button class="name" onclick="bookDetail(${f.i})">${escapeName(f.name)}${f.closed?' · Cerrado':''}</button><small>${f.isin}</small>`,
-    f.units.replace('.',','),f.price?.replace('.',',')??'—',localDay(f.date),amount(f.value),f.weight==null?'—':pct(f.weight),change(f.latent),rateText(f.latentRate),amount(f.invested),amount(f.average),change(f.profit),change(f.gain)])
+    compactUnits(f.units),f.price?.replace('.',',')??'—',localDay(f.date),amount(f.value),f.weight==null?'—':pct(f.weight),colored(f.latent),colored(f.latentRate,rateText),amount(f.invested),amount(f.average),colored(f.profit),colored(f.gain)])
   return cards([['Valor de mercado',amount(p.market),'Posiciones abiertas'],['Capital invertido',amount(p.invested),'Coste de las posiciones abiertas'],
-    ['Plusvalía latente',change(p.latent),'Valor menos coste'],['Rentabilidad',rateText(p.latentRate),'Sobre el capital invertido']])+
+    ['Plusvalía latente',colored(p.latent),'Valor menos coste'],['Rentabilidad',colored(p.latentRate,rateText),'Sobre el capital invertido']])+
     kpiGuide()+
     table('Mis fondos',headers,rows,`<label><input type="checkbox" ${showClosed?'checked':''} onchange="showClosed=this.checked;render()"> Incluir cerrados</label>`)+
-    `<p class="footnote">Pulsa un fondo para ver su ficha. En tránsito · ${amount(p.transit)} · Costes e impuestos del mes · ${amount(p.charges)}${p.incompleteCosts?' (parcial)':''}</p>`+bookAlerts()
+    `<p class="footnote">Participaciones redondeadas. Pulsa un fondo para ver la cifra exacta. En tránsito · ${amount(p.transit)} · Costes e impuestos del mes · ${amount(p.charges)}${p.incompleteCosts?' (parcial)':''}</p>`+bookAlerts()
 }
 function bookDetail(i){
   const f=current().funds[i], dialog=$('dialog')
   const rows=[['Participaciones',f.units.replace('.',',')],['Valor liquidativo',f.price?f.price.replace('.',',')+' €':'—'],
     ['Fecha y fuente',localDay(f.date)+' · '+escapeName(f.source||'—')],['Coste medio',amount(f.average)],
-    ['Capital invertido',amount(f.invested)],['Plusvalía latente',change(f.latent)],['Rentabilidad latente',rateText(f.latentRate)],
-    ['Resultado de ventas',change(f.sales)],['Resultado de traspasos de salida',change(f.transfers)],['Capital neto del fondo',amount(f.net)],
-    ['Resultado mensual',change(f.profit)],['Rentabilidad simple del mes',rateText(f.rate)],['Beneficio acumulado',change(f.gain)]]
+    ['Capital invertido',amount(f.invested)],['Plusvalía latente',colored(f.latent)],['Rentabilidad latente',colored(f.latentRate,rateText)],
+    ['Resultado de ventas',colored(f.sales)],['Resultado de traspasos de salida',colored(f.transfers)],['Capital neto del fondo',amount(f.net)],
+    ['Resultado mensual',colored(f.profit)],['Rentabilidad simple del mes',rateText(f.rate)],['Beneficio acumulado',colored(f.gain)]]
   dialog.innerHTML=`<div class="row"><h2 id="detailTitle">${escapeName(f.name)}</h2><button aria-label="Cerrar" onclick="this.closest('dialog').close()">✕</button></div>
     <small>${f.isin} · ${date(end)}</small><div class="big">${amount(f.value)}</div>
     <dl class="detail-list">${rows.map(([k,v])=>`<div class="row"><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
     <button class="primary compare-now" onclick="compareAsset(${i})">Comparar con la cartera →</button>`
   dialog.showModal()
 }
-let allMovements=true
+let allMovements=true,moveOrder='fecha_operacion',moveDirection=-1
+const reviewKey=msg=>(personal?'review/':'trial-review/')+msg
+const reviewDate=msg=>store[reviewKey(msg)]?.data
+const pendingTransfers=p=>p.issues.some(msg=>!reviewDate(msg))
+async function markTransfer(i,button){
+  const msg=current().issues[i]
+  button.disabled=true
+  if(await persistDemo(reviewKey(msg),reviewDate(msg)?0:Date.now())) render()
+  else button.disabled=false
+}
+function transferReview(p){
+  if(!p.issues.length) return ''
+  return '<section><h2>Revisión de traspasos</h2><p class="footnote">La revisión conserva ambos importes. La diferencia sigue sin justificar y puede afectar al resultado.</p>'+
+    p.issues.map((msg,i)=>{
+      const stamp=reviewDate(msg)
+      const action=msg.startsWith('Importes distintos en el traspaso ')?`<button onclick="markTransfer(${i},this)">${stamp?'Reabrir':'Marcar como revisada'}</button>`:''
+      return `<div class="${stamp?'footnote':'csv-note'}">${escapeName(msg)}<div>${stamp?'Revisada el '+new Date(stamp).toLocaleDateString('es-ES')+' · ':''}${action}</div></div>`
+    }).join('')+'<p role="alert"></p></section>'
+}
+function movementDetail(index){
+  const r=ledger.ops[index],dialog=$('dialog')
+  const rows=[['ISIN',r.isin],['Operación',kindLabel[r.tipo]],['Fecha',localDay(r.fecha_operacion)],['Fecha valor',localDay(r.fecha_valor)],
+    ['Participaciones',r.participaciones.replace('.',',')],['Precio',unitPrice(r)],['Neto',amount(r.neto)],['Referencia',r.referencia],['Traspaso',r.traspaso_id]]
+  dialog.innerHTML=`<div class="row"><h2 id="detailTitle">${escapeName(r.fondo)}</h2><button aria-label="Cerrar" onclick="this.closest('dialog').close()">✕</button></div>
+    <dl class="detail-list">${rows.filter(([,v])=>v).map(([k,v])=>`<div class="row"><dt>${k}</dt><dd>${escapeName(v)}</dd></div>`).join('')}</dl>`
+  dialog.showModal()
+}
+const unitPrice=r=>r.precio?r.precio.replace('.',',')+' €':'—'
+function sortMoves(key){
+  moveDirection=key===moveOrder?-moveDirection:1
+  moveOrder=key
+  filterMoves()
+}
+function filterMoves(){
+  const form=$('#moveFilters')
+  const {searchText,fund,kind,from,to}=Object.fromEntries(new FormData(form))
+  const query=searchText.trim().toLowerCase(),p=current()
+  const labels=[['fondo','Fondo'],['tipo','Operación'],['fecha_operacion','Fecha'],['fecha_valor','Fecha valor'],['participaciones','Participaciones'],['precio','Precio unitario'],['neto','Neto']]
+  const ops=ledger.ops.map((r,i)=>({...r,i})).filter(r=>{
+    const d=r.fecha_operacion
+    return d.slice(0,7)<=p.month&&(!p.live||d<=p.asOf)&&(allMovements||d.startsWith(p.month))&&
+      (!from||d>=from)&&(!to||d<=to)&&(!fund||fund===r.isin)&&(!kind||kind===r.tipo)&&
+      (r.fondo+' '+r.isin).toLowerCase().includes(query)
+  })
+  ops.sort((a,b)=>{
+    const read=r=>moveOrder==='tipo'?kindLabel[r.tipo]:r[moveOrder]
+    return moveDirection*((['participaciones','precio','neto'].includes(moveOrder)?Number(read(a))-Number(read(b)):read(a).localeCompare(read(b),'es'))||a.i-b.i)
+  })
+  const headers=labels.map(([k,label])=>`<button onclick="sortMoves('${k}')">${label}${moveOrder===k?moveDirection===1?' ↑':' ↓':''}</button>`)
+  const rows=ops.map(r=>[`<button class="name" onclick="movementDetail(${r.i})">${escapeName(r.fondo)}</button>`,kindLabel[r.tipo],localDay(r.fecha_operacion),localDay(r.fecha_valor),r.participaciones.replace('.',',')||'—',unitPrice(r),amount(r.neto)])
+  $('#movementResults').innerHTML=table('Movimientos · '+ops.length,headers,rows,
+    `<div class="ranges">${[true,false].map(flag=>`<button class="${allMovements===flag?'on':''}" onclick="allMovements=${flag};filterMoves()">${flag?'Hasta este mes':'Solo este mes'}</button>`).join('')}</div>`)+
+    (ops.length?'':'<p role="status">No hay movimientos con estos filtros.</p>')
+}
 function bookMovements(){
   const p=current()
-  const ops=(allMovements?ledger.ops.filter(r=>r.fecha_operacion.slice(0,7)<=p.month):p.moves).slice().reverse()
   return cards([['Entradas del mes',amount(p.inflow),'Ámbito local'],['Salidas del mes',amount(p.outflow),'Incluye distribuciones'],
     ['Compras del mes',amount(p.purchases),'Sin traspasos'],['Operaciones',p.moves.length,date(end)]])+
-    table('Movimientos · '+ops.length,['Fondo','Operación','Fecha','Fecha valor','Participaciones','Neto','Referencia'],
-      ops.map(r=>[escapeName(r.fondo),kindLabel[r.tipo],localDay(r.fecha_operacion),localDay(r.fecha_valor),r.participaciones.replace('.',',')||'—',amount(r.neto),escapeName(r.referencia)]),
-      `<div class="ranges">${[true,false].map(flag=>`<button class="${allMovements===flag?'on':''}" onclick="allMovements=${flag};render()">${flag?'Hasta este mes':'Solo este mes'}</button>`).join('')}</div>`)+
-    p.issues.map(x=>`<p class="csv-note">${escapeName(x)}</p>`).join('')+
-    '<button class="primary" onclick="go(12)">Importar CSV</button>'
+    transferReview(p)+`<form id="moveFilters" onsubmit="return false" oninput="filterMoves()">
+      <label>Buscar<input type="search" name="searchText" placeholder="Fondo o ISIN"></label>
+      <label>Fondo<select name="fund"><option value="">Todos los fondos</option>${p.funds.map(f=>`<option value="${f.isin}">${escapeName(f.name)}</option>`).join('')}</select></label>
+      <label>Operación<select name="kind"><option value="">Todas</option>${Object.entries(kindLabel).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select></label>
+      <label>Desde<input type="date" name="from"></label><label>Hasta<input type="date" name="to"></label>
+      <button type="button" onclick="this.form.reset();allMovements=true;filterMoves()">Limpiar filtros</button></form>
+      <small>Los filtros solo afectan a la tabla. Pulsa el fondo para ver la referencia y el detalle.</small><div id="movementResults"></div>
+      <button class="primary" onclick="go(12)">Importar CSV</button>`
 }
 function bookPlan(){
   const p=current(), available=hasCash(end)?Math.max(0,cash(end)-plan.reserva):null
@@ -427,6 +492,9 @@ function bookChart(){
   const start=range===24?0:Math.max(0,end-range)
   const list=ledger.periods.slice(start,end+1)
   const series=[list.map((p,i)=>total?netWorth(start+i):num(p.closing)),list.map(p=>total?num(p.closing):+p.capital)]
+  if(total&&list.length>1&&series[0].filter(Number.isFinite).length===1&&list.some((_,i)=>!hasCash(start+i))&&!plot.parentNode.querySelector('.cash-note')){
+    plot.parentNode.insertAdjacentHTML('beforeend','<p class="footnote cash-note">Solo hay un punto de patrimonio total en este periodo. Para completar la línea, añade los saldos de cada mes en Cuentas. También se necesita la valoración de las inversiones.</p>')
+  }
   const data=series.flat().filter(Number.isFinite)
   if(!data.length){
     plot.innerHTML='<div class="blank-chart">Sin valoraciones disponibles para este periodo</div>'

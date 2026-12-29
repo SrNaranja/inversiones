@@ -1,3 +1,10 @@
+# Inversiones · 0.11.0-beta.10
+
+- Movimientos incorpora búsqueda, filtros, ordenación y precio por unidad. Pulsa el fondo para ver la referencia. Puedes marcar diferencias como revisadas y reabrirlas sin modificar la contabilidad.
+- Inversiones conserva fechas e importes en una línea, distingue los resultados por color y muestra las participaciones completas en la ficha.
+- Patrimonio separa cuentas e inversiones por valor y peso. Distingue la distribución completa de la valoración provisional y explica cuándo faltan saldos para la gráfica.
+- Las revisiones usan settings y revisions con la descripción exacta de la diferencia y ámbitos separados. No alteran importes ni cierres. Pruebas de portabilidad, libro y HA simulado superadas con datos ficticios. Falta validar en HAOS físico.
+
 # Inversiones · 0.11.0-beta.9
 
 - Coste medio ponderado por cartera e ISIN en el histórico y Actual. Las salidas retiran el coste proporcional. Ventas y traspasos se muestran por separado. Sin cambios en capital neto, TIR, TWR, fiscalidad ni almacenamiento.

@@ -180,6 +180,28 @@ def diferencia(p,url):
     assert '20,00' in p.inner_text('.performance')
     p.click('.alerts button')
     assert 'Diferencia pendiente -0,35 €' in p.inner_text('#content')
+    p.fill('[name=searchText]','xx0000000010')
+    assert p.locator('tbody tr').count()==2
+    p.select_option('[name=kind]','COMPRA')
+    assert p.locator('tbody tr').count()==1
+    p.locator('tbody button').first.click()
+    assert 'D05' in p.inner_text('dialog[open]')
+    p.keyboard.press('Escape')
+    p.get_by_text('Limpiar filtros').click()
+    p.fill('[name=from]','2024-03-12')
+    p.fill('[name=to]','2024-03-19')
+    assert p.locator('tbody tr').count()==2
+    p.get_by_role('button',name='Neto',exact=True).click()
+    assert '116,35' in p.locator('tbody tr').first.inner_text()
+    p.get_by_text('Marcar como revisada').click()
+    p.wait_for_selector('text=Reabrir')
+    p.reload()
+    p.wait_for_selector('text=Reabrir')
+    assert not p.evaluate('pendingTransfers(current())')
+    assert p.evaluate("pendingTransfers({issues:[current().issues[0]+' cambio']})")
+    p.get_by_text('Reabrir').click()
+    p.wait_for_selector('text=Marcar como revisada')
+    assert p.evaluate('pendingTransfers(current())')
 
 
 def incomplete(p,url):
