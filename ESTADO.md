@@ -1,3 +1,9 @@
+# Inversiones · 0.11.0-beta.11
+
+- Inversiones muestra rentabilidad acumulada sobre coste abierto, anualizada aproximada y TIR personal por fondo sin depender del índice. Las tasas anuales requieren al menos 365 días.
+- Pulsa el fondo para ver su gráfica de rentabilidades mensuales enlazadas y seleccionar 3M, 6M, 1A, 3A o Inicio. La guía explica los cálculos.
+- Se reutilizan los cálculos de retornos.js. Pruebas de portabilidad, libro y HA simulado superadas. Pendiente comprobar la versión en HAOS físico.
+
 # Inversiones · 0.11.0-beta.10
 
 - Movimientos incorpora búsqueda, filtros, ordenación y precio por unidad. Pulsa el fondo para ver la referencia. Puedes marcar diferencias como revisadas y reabrirlas sin modificar la contabilidad.

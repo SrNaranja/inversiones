@@ -216,3 +216,9 @@ dialog [role=status].negative{color:#ae3243}
 #moveFilters :is(input,select){width:100%;min-width:0;box-sizing:border-box;font:inherit;color:inherit;background:white;border:1px solid var(--line);border-radius:8px;padding:9px}
 #movementResults .row{flex-wrap:wrap;gap:8px}
 .detail-list dd{overflow-wrap:anywhere}
+.fund-rates{margin:12px 0;padding:12px;background:#faf8f9;border-radius:12px}
+.fund-rates small{color:#655e64;display:block;line-height:1.4}
+#fund-plot .ranges{display:flex;margin:14px 0 8px;flex-wrap:wrap}
+#fund-plot button{flex:1;padding:6px 4px;font-size:12px}
+#fund-plot svg{display:block;width:100%}
+#fund-plot{margin-bottom:10px}

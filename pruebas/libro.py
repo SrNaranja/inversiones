@@ -147,6 +147,10 @@ def long_example(p,url):
     assert 'Plusvalía latente' in p.inner_text('thead')
     p.locator('tbody button').first.click()
     assert 'Coste medio' in p.inner_text('dialog[open]')
+    assert 'Anualizada' in p.inner_text('thead') and 'TIR personal' in p.inner_text('thead')
+    for period in ('3M','6M','1A','3A','Inicio'):
+        p.locator('#fund-plot').get_by_role('button',name=period,exact=True).click()
+        assert p.locator('#fund-plot svg').count()==1
     p.click('.compare-now')
     p.select_option('[data-control=benchmark]','2')
     assert p.locator('.series-key button').count()==3
@@ -256,6 +260,16 @@ def tir_con_cobros(p):
       const previous=ledger
       const original=end
       try{
+        const f={isin:'XX0000000010',value:'110',rate:0}
+        ledger={ops:[{isin:f.isin,tipo:'TRASPASO_ENTRADA',fecha_operacion:'2026-01-31',neto:'100'}],
+          periods:Array.from({length:13},(_,i)=>({month:new Date(Date.UTC(2026,i,1)).toISOString().slice(0,7),
+            funds:[{...f,rate:i===12?10:0}]}))}
+        end=12
+        check(near(fundReturns(f).annual,.10)&&near(fundReturns(f).tir,.10),'año sin índice')
+        ledger.periods[3].funds[0].rate=null
+        check(fundReturns(f).annual===null&&near(fundReturns(f).tir,.10),'hueco en cierres')
+        end=4
+        check(fundReturns(f).tir===null,'menos de un año')
         const row=(fecha_operacion,tipo,neto,traspaso_id='')=>({fecha_operacion,tipo,neto,traspaso_id})
         end=0
         ledger={periods:[{month:'2023-12',closing:'60'}],ops:[

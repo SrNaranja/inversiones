@@ -1,6 +1,6 @@
 name: Inversiones
 slug: inversiones
-version: "0.11.0-beta.10"
+version: "0.11.0-beta.11"
 description: Panel de inversiones con importación privada y demo temporal
 arch:
   - amd64
