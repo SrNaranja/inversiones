@@ -57,7 +57,12 @@ function setBook(book,preferred){
     }
     periods.push({...live,batch:book.revision,moves:ops.filter(x=>x.fecha_operacion.startsWith(live.month)&&x.fecha_operacion<=live.asOf)})
   }
-  ledger={periods,ops,revision:book.revision,sample:book.sample}
+  const quotes=new Map()
+  for(const {row} of book.records.vl){
+    if(!quotes.has(row.isin)) quotes.set(row.isin,new Map())
+    quotes.get(row.isin).set(row.fecha_vl,Number(row.precio))
+  }
+  ledger={periods,ops,quotes,revision:book.revision,sample:book.sample}
   document.body.dataset.book='csv'
   const idx=periods.findIndex(p=>p.month===(preferred||before))
   const valued=periods.findLastIndex(p=>p.closing!=null&&!p.oldest)
@@ -209,7 +214,9 @@ function kpiGuide(){
     <p>La TWR mide el rendimiento de las inversiones al margen de las aportaciones y retiradas. Enlaza los periodos entre flujos netos al final del día. Exige valores liquidativos de todas las posiciones abiertas en esas fechas y un cierre común. Los traspasos internos mantienen el efectivo en tránsito.</p>
     <p>La TIR usa fechas de ejecución y base 365. Cuenta compras y comisiones como desembolsos, ventas y dividendos netos como cobros y el valor final una sola vez. Los traspasos externos cuentan por su valor al entrar o salir de la cartera local. No incluye la rentabilidad anterior en otra entidad. Excluye traspasos internos. Requiere 365 días de flujos y una solución única. Los huecos en precios dejan el resultado mensual sin calcular.</p>
     <p><b>Resultado del año</b> suma los resultados mensuales disponibles desde enero o desde el inicio del histórico. <b>12 meses</b> enlaza las últimas doce tasas mensuales, incluido el mes seleccionado. En Actual puede estar incompleto.</p>
-    <p><b>Por fondo.</b> Acumulada divide la plusvalía latente entre el coste de las participaciones actuales. Anualizada enlaza los porcentajes simples mensuales desde la primera operación y convierte el resultado en una tasa anual con base de 365 días. Es una aproximación cuando hay aportaciones. Requiere un año y meses consecutivos con rendimiento.</p>
+    <p><b>Por fondo.</b> Acumulada divide la plusvalía latente entre el coste de las participaciones actuales. Anualizada del fondo compara el VL final con el de la primera entrada en el histórico local. Si falta el VL inicial se usa el precio de ejecución de la compra o del traspaso. Para una posición cerrada se usa el último VL de la fecha de salida o su precio de ejecución. La tasa se calcula elevando el factor de crecimiento a 365 dividido entre los días transcurridos y restando uno. Se requieren 365 días.</p>
+    <p>Los dividendos registrados se reinvierten en bruto al VL de su fecha de operación si se conocen las participaciones y el precio. Si no constan repartos, se usa solo la evolución del precio. Un dividendo omitido puede infravalorar la rentabilidad.</p>
+    <p><b>Diferencia en puntos porcentuales (pp).</b> TIR personal menos anualizada del fondo hasta la fecha del último VL o de salida. Puede reflejar el momento de tus aportaciones, los costes y las retenciones. La gráfica mensual enlazada es una aproximación independiente.</p>
     <p>La TIR personal de cada fondo tiene en cuenta fechas e importes, incluidos los traspasos recibidos como inversión y los enviados como cobro. Para fondos cerrados se usa la última operación. En Actual, el último mes puede ser parcial y los precios provisionales. Pulsa el fondo para ver por qué falta una tasa.</p>
     <p><b>Comparativa.</b> La rentabilidad acumulada muestra el cambio de todo el periodo común. La anualizada lo expresa como una tasa anual equivalente con capitalización. Los índices simulados son ejemplos. Un guion indica que falta información o que el cálculo no procede.</p></details>
     <details><summary>Patrimonio y planificación · Riesgo, cobertura y objetivos</summary>
@@ -304,10 +311,19 @@ function fundReturns(f){
   const ops=ledger.ops.filter(r=>r.isin===f.isin&&Date.parse(r.fecha_operacion)<=cutoff)
   const flows=ops.map(r=>[Date.parse(r.fecha_operacion),
     ['VENTA','DIVIDENDO','TRASPASO_SALIDA'].includes(r.tipo)?-Number(r.neto):Number(r.neto)])
-  const stop=f.closed?flows.at(-1)?.[0]:cutoff
-  const tir=resultadoTir(flows,stop,num(f.value))
-  const start=flows[0]?.[0]
-  const days=(stop-start)/86400000
+  const last=ops.at(-1)?.fecha_operacion
+  const finish=f.closed?last:f.date
+  const stale=!finish||finish<last||Date.parse(finish)>cutoff
+  const tir=stale?{rate:null,reason:'Falta un VL posterior o igual al último movimiento'}:
+    resultadoTir(flows,Date.parse(finish),num(f.value))
+  const prices=new Map(ledger.quotes?.get(f.isin))
+  const exits=ops.filter(r=>r.fecha_operacion===finish&&['VENTA','TRASPASO_SALIDA'].includes(r.tipo))
+  const exitPrice=exits.length&&exits.every(r=>+r.precio===+exits[0].precio)?Number(exits[0].precio):null
+  const final=f.closed?(prices.get(finish)??exitPrice):num(f.price)
+  if(final>0&&finish) prices.set(finish,final)
+  const {annual,note}=stale?{annual:null,note:tir.reason}:retornoProducto(ops,prices,final,finish)
+  const gap=annual!=null&&tir.rate!=null?100*(tir.rate-annual):null
+  const interval=stale?'':localDay(ops[0]?.fecha_operacion)+' – '+localDay(finish)
   const points=[]
   for(const period of ledger.periods.slice(0,end+1)){
     if(period.month<ops[0]?.fecha_operacion.slice(0,7)||
@@ -315,10 +331,19 @@ function fundReturns(f){
     const item=period.funds.find(x=>x.isin===f.isin)
     points.push({month:period.month,rate:num(item?.rate)})
   }
-  const line=fundLine(points)
-  const annual=line&&days>=365?anualizar(line.at(-1),12*days/365):null
-  return {points,annual,tir:tir.rate,tirNote:tir.reason,
-    note:!line?'Faltan meses consecutivos con rendimiento':days<365?'Menos de 365 días':'Desde la primera operación'}
+  return {points,annual,tir:tir.rate,tirNote:tir.reason,note,gap,interval}
+}
+function gapText(value){
+  return value==null?'—':(value>0?'+':'')+numberES(value,2)+' pp'
+}
+function rateComparison(perf){
+  if(perf.gap==null) return '<small>La comparación requiere ambas tasas para las mismas fechas.</small>'
+  const min=Math.min(0,perf.tir,perf.annual),max=Math.max(0,perf.tir,perf.annual)
+  const scale=100/(max-min||1)
+  return [['TIR personal',perf.tir],['Anualizada del fondo',perf.annual]].map(([label,v])=>
+    `<div class="row"><b>${label}</b><strong>${colored(v,signedRate)}</strong></div>
+     <div class="rate-track"><span style="left:${(Math.min(0,v)-min)*scale}%;width:${Math.abs(v)*scale}%"></span><i style="left:${-min*scale}%"></i></div>`).join('')+
+    `<div class="row"><b>Diferencia</b><strong>${colored(perf.gap,gapText)}</strong></div>`
 }
 function fundLine(points){
   if(!points.length||points.some((x,i)=>x.rate==null||i&&monthIndex(x)!==monthIndex(points[i-1])+1)) return null
@@ -349,7 +374,7 @@ function fundPlot(i,months=0){
 }
 function bookInvestments(){
   const p=current()
-  const labels=[['name','Fondo'],['units','Unidades'],['price','VL (€)'],['date','Fecha VL'],['value','Valor'],['weight','Peso'],['latent','Plusvalía latente'],['latentRate','Acumulada'],['annual','Anualizada'],['tir','TIR personal'],['invested','Capital invertido'],['average','Coste medio'],['profit','Mes'],['gain','Histórico']]
+  const labels=[['name','Fondo'],['units','Unidades'],['price','VL (€)'],['date','Fecha VL'],['value','Valor'],['weight','Peso'],['latent','Plusvalía latente'],['latentRate','Acumulada'],['tir','TIR personal'],['annual','Anualizada fondo'],['gap','Diferencia'],['invested','Capital invertido'],['average','Coste medio'],['profit','Mes'],['gain','Histórico']]
   const positions=p.funds.map((f,i)=>({...f,i,...fundReturns(f),weight:+p.closing?f.value*100/p.closing:null})).filter(f=>!f.closed||showClosed)
   positions.sort((a,b)=>{
     const x=a[fundOrder],y=b[fundOrder]
@@ -358,7 +383,7 @@ function bookInvestments(){
   })
   const headers=labels.map(([k,label])=>`<button onclick="sortFund('${k}')">${label}${fundOrder===k?fundDirection===1?' ↑':' ↓':''}</button>`)
   const rows=positions.map(f=>[`<button class="name" onclick="bookDetail(${f.i})">${escapeName(f.name)}${f.closed?' · Cerrado':''}</button><small>${f.isin}</small>`,
-    compactUnits(f.units),f.price?.replace('.',',')??'—',localDay(f.date),amount(f.value),f.weight==null?'—':pct(f.weight),colored(f.latent),colored(f.latentRate,rateText),colored(f.annual,signedRate),colored(f.tir,signedRate),amount(f.invested),amount(f.average),colored(f.profit),colored(f.gain)])
+    compactUnits(f.units),f.price?.replace('.',',')??'—',localDay(f.date),amount(f.value),f.weight==null?'—':pct(f.weight),colored(f.latent),colored(f.latentRate,rateText),`<strong class="fund-tir">${colored(f.tir,signedRate)}</strong>`,colored(f.annual,signedRate),colored(f.gap,gapText),amount(f.invested),amount(f.average),colored(f.profit),colored(f.gain)])
   return cards([['Valor de mercado',amount(p.market),'Posiciones abiertas'],['Capital invertido',amount(p.invested),'Coste de las posiciones abiertas'],
     ['Plusvalía latente',colored(p.latent),'Valor menos coste'],['Rentabilidad',colored(p.latentRate,rateText),'Sobre el capital invertido']])+
     kpiGuide()+
@@ -376,10 +401,13 @@ function bookDetail(i){
   dialog.innerHTML=`<div class="row"><h2 id="detailTitle">${escapeName(f.name)}</h2><button aria-label="Cerrar" onclick="this.closest('dialog').close()">✕</button></div>
     <small>${f.isin} · ${date(end)}</small><div class="big">${amount(f.value)}</div>
     <div class="fund-rates">
-      <div class="row"><b>Anualizada</b><strong>${colored(perf.annual,signedRate)}</strong></div><small>${perf.note}</small>
-      <div class="row"><b>TIR personal</b><strong>${colored(perf.tir,signedRate)}</strong></div><small>${perf.tirNote}</small>
+      <small>${perf.interval}</small>
+      ${perf.gap==null?`<div class="row"><b>TIR personal</b><strong>${colored(perf.tir,signedRate)}</strong></div>
+      <small>${perf.tirNote}</small><div class="row"><b>Anualizada del fondo</b><strong>${colored(perf.annual,signedRate)}</strong></div>`:''}
+      ${rateComparison(perf)}
+      <small>${perf.note}</small>
       <div id="fund-plot"></div>
-      <small>La gráfica enlaza los resultados mensuales. El filtro solo cambia la gráfica. La línea discontinua marca el 0 %.</small>
+      <small>La gráfica enlaza los resultados mensuales. El filtro solo cambia esta curva. La línea discontinua marca el 0 %.</small>
     </div>
     <dl class="detail-list">${rows.map(([k,v])=>`<div class="row"><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
     <button class="primary compare-now" onclick="compareAsset(${i})">Comparar con la cartera →</button>`

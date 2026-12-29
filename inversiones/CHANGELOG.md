@@ -1,3 +1,9 @@
+# 0.11.0-beta.12
+
+- TIR personal destacada, anualizada del fondo por precios y diferencia en puntos porcentuales. La ficha compara ambas tasas hasta el último VL o la salida. Se conserva la curva mensual enlazada.
+- Se usa el precio de entrada si falta el VL inicial. La reinversión de dividendos registrados requiere importe bruto, unidades y VL en la fecha de operación. La guía recoge estas limitaciones.
+- Activa la copia de seguridad antes de actualizar. No necesitas reimportar movimientos.
+
 # 0.11.0-beta.11
 
 - Inversiones muestra rentabilidad acumulada sobre coste abierto, anualizada aproximada y TIR personal por fondo sin depender del índice. Las tasas anuales requieren al menos 365 días.

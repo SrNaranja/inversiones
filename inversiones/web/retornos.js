@@ -111,3 +111,31 @@ function volatilidad(tasas){
   const media=tasas.reduce((s,v)=>s+v,0)/tasas.length
   return Math.sqrt(12*tasas.reduce((s,v)=>s+(v-media)**2,0)/(tasas.length-1))
 }
+
+// Mismo intervalo que la TIR del fondo. Sin interpolar VL ni inventar repartos.
+function retornoProducto(ops,precios,final,fin){
+  const falta=note=>({annual:null,note})
+  const inicio=ops[0]?.fecha_operacion
+  if(!inicio||!fin||!(final>0)) return falta('Falta el valor liquidativo final')
+  const dias=(Date.parse(fin)-Date.parse(inicio))/86400000
+  if(!(dias>=365)) return falta('Menos de 365 días')
+  const entradas=ops.filter(r=>r.fecha_operacion===inicio&&['COMPRA','TRASPASO_ENTRADA'].includes(r.tipo))
+  const inicial=precios.get(inicio)??Number(entradas[0]?.precio)
+  if(!(inicial>0)||(!precios.has(inicio)&&entradas.some(r=>Number(r.precio)!==inicial)))
+    return falta('Falta un precio inicial inequívoco')
+  let factor=final/inicial, unidades=0, repartos=false
+  for(const r of ops){
+    const fecha=r.fecha_operacion
+    if(r.tipo==='DIVIDENDO'){
+      const vl=precios.get(fecha)
+      if(!vl||!(r.bruto>0)||unidades<=0||ops.some(x=>x.fecha_operacion===fecha&&Number(x.participaciones)>0))
+        return falta('Faltan datos para reinvertir el dividendo del '+fecha)
+      factor*=1+Number(r.bruto)/(unidades*vl)
+      repartos=true
+    }else if(['COMPRA','TRASPASO_ENTRADA'].includes(r.tipo)) unidades+=Number(r.participaciones)
+    else if(['VENTA','TRASPASO_SALIDA'].includes(r.tipo)) unidades-=Number(r.participaciones)
+  }
+  const annual=anualizar(factor,12*dias/365)
+  if(!Number.isFinite(annual)) return falta('Rendimiento fuera de rango')
+  return {annual,note:(precios.has(inicio)?'VL inicial':'Precio de entrada')+(repartos?' · Dividendos brutos reinvertidos':' · Sin dividendos registrados')}
+}

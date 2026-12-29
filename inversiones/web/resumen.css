@@ -222,3 +222,8 @@ dialog [role=status].negative{color:#ae3243}
 #fund-plot button{flex:1;padding:6px 4px;font-size:12px}
 #fund-plot svg{display:block;width:100%}
 #fund-plot{margin-bottom:10px}
+.fund-tir{display:inline-block;padding:4px 7px;background:#f7edf1;border-radius:6px}
+.rate-track{position:relative;height:9px;background:#e8e4e6;margin:4px 0 10px;border-radius:4px}
+.rate-track span{position:absolute;height:100%;background:var(--wine);border-radius:4px}
+.rate-track~.rate-track span{background:#357d80}
+.rate-track i{position:absolute;height:13px;top:-2px;border-left:1px solid #554b51}

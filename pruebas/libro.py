@@ -148,6 +148,7 @@ def long_example(p,url):
     p.locator('tbody button').first.click()
     assert 'Coste medio' in p.inner_text('dialog[open]')
     assert 'Anualizada' in p.inner_text('thead') and 'TIR personal' in p.inner_text('thead')
+    assert p.locator('dialog .rate-track').count()==2 and ' pp' in p.inner_text('dialog[open]')
     for period in ('3M','6M','1A','3A','Inicio'):
         p.locator('#fund-plot').get_by_role('button',name=period,exact=True).click()
         assert p.locator('#fund-plot svg').count()==1
@@ -260,16 +261,30 @@ def tir_con_cobros(p):
       const previous=ledger
       const original=end
       try{
-        const f={isin:'XX0000000010',value:'110',rate:0}
-        ledger={ops:[{isin:f.isin,tipo:'TRASPASO_ENTRADA',fecha_operacion:'2026-01-31',neto:'100'}],
+        const f={isin:'XX0000000010',value:'110',rate:0,price:'11',date:'2027-01-31'}
+        ledger={ops:[{isin:f.isin,tipo:'TRASPASO_ENTRADA',fecha_operacion:'2026-01-31',neto:'100',precio:'10',participaciones:'10'}],
           periods:Array.from({length:13},(_,i)=>({month:new Date(Date.UTC(2026,i,1)).toISOString().slice(0,7),
             funds:[{...f,rate:i===12?10:0}]}))}
         end=12
         check(near(fundReturns(f).annual,.10)&&near(fundReturns(f).tir,.10),'año sin índice')
         ledger.periods[3].funds[0].rate=null
-        check(fundReturns(f).annual===null&&near(fundReturns(f).tir,.10),'hueco en cierres')
+        check(near(fundReturns(f).annual,.10)&&near(fundReturns(f).tir,.10),'solo se necesitan extremos')
+        ledger.ops.push({isin:f.isin,tipo:'COMPRA',fecha_operacion:'2026-07-01',neto:'100',precio:'10',participaciones:'10'})
+        const more=fundReturns({...f,value:'220'})
+        check(near(more.annual,.1)&&more.tir>.10&&near(more.gap,(more.tir-.1)*100),'aportaciones y puntos')
+        check(fundReturns({...f,date:'2026-06-01'}).gap===null,'precio anterior a compra')
+        ledger.ops.pop()
+        ledger.ops.push({isin:f.isin,tipo:'DIVIDENDO',fecha_operacion:'2026-08-01',neto:'8',bruto:'10'})
+        check(fundReturns(f).annual===null&&fundReturns(f).tir>.1,'dividendo sin VL')
+        ledger.quotes=new Map([[f.isin,new Map([['2026-08-01',10]])]])
+        check(near(fundReturns(f).annual,.21),'reinversión bruta')
+        ledger.ops.pop()
+        check(fundReturns({...f,closed:true,value:'0'}).annual===null,'sin salida')
+        ledger.ops.push({isin:f.isin,tipo:'VENTA',fecha_operacion:'2027-01-31',precio:'11',neto:'110',participaciones:'10'})
+        check(near(fundReturns({...f,closed:true,value:'0'}).gap,0),'venta total')
+        ledger.ops.pop()
         end=4
-        check(fundReturns(f).tir===null,'menos de un año')
+        check(fundReturns({...f,date:'2026-05-31'}).tir===null,'menos de un año')
         const row=(fecha_operacion,tipo,neto,traspaso_id='')=>({fecha_operacion,tipo,neto,traspaso_id})
         end=0
         ledger={periods:[{month:'2023-12',closing:'60'}],ops:[
