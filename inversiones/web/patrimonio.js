@@ -82,6 +82,7 @@ function scoreCard(inc){
     <div class="risk-grade"><strong>${score}<small> / 5</small></strong><b>${riskLevels[score-1]}</b></div>
     <div class="risk-scale">${riskLevels.map((level,k)=>`<div class="${score===k+1?'chosen':''}"><i></i>${level}</div>`).join('')}</div>
     <div class="row risk-loss"><span>Caída simulada</span><b>−${pct(percent)} · −${money(loss)}</b></div>
+    <div class="row"><span>${inc?'Patrimonio':'Inversiones'} tras la caída</span><b>${money(base-Math.round(loss*100)/100)}</b></div>
   </section>`
 }
 function riskPage(){

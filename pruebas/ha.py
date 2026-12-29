@@ -186,9 +186,13 @@ def private_import(page,base):
     page.keyboard.press('Escape')
     page.evaluate('go(6)')
     switches=page.locator('.asset-switch button')
-    assert page.locator('.asset-switch [aria-pressed=true]').count()==3
+    assert page.locator('.asset-switch [aria-pressed=true]').count()==4
     switches.nth(0).click()
     assert page.locator('tbody tr').count()==2
+    assert page.evaluate('distributionFor(end,allocationGroups).total')==370
+    assert 'Ahorros líquidos' in page.inner_text('.summary-mix')
+    switches.nth(3).click()
+    assert 'Ahorros líquidos' not in page.inner_text('.summary-mix')
     assert '170,00' in page.inner_text('.quick-charts')
     switches.nth(1).click()
     assert page.locator('tbody tr').count()==1
@@ -200,9 +204,27 @@ def private_import(page,base):
     page.wait_for_function("store['class/ZZTEST000038']?.data==='cripto'")
     assert 'Criptoactivos' in page.inner_text('.summary-mix')
     assert page.evaluate('distributionFor(end).total')>170
+    switches.nth(3).click()
+    switches.nth(2).click()
+    assert page.evaluate('distributionFor(end,allocationGroups).total')==200
+    assert '100,00 %' in page.inner_text('.summary-mix')
+    switches.nth(2).click()
     switches.nth(0).click()
     switches.nth(1).click()
-    assert page.locator('.asset-switch [aria-pressed=true]').count()==3
+    assert page.locator('.asset-switch [aria-pressed=true]').count()==4
+    # Simulación aislada sin modificar el histórico guardado.
+    assert page.evaluate("""() => {
+      const p=current(), saved={...p}
+      try {
+        p.funds=[{asset:'METAL',name:'Gestionada',value:400},{asset:'ETF',name:'Gold',value:200},
+          {asset:'ETF',name:'Bitcoin',value:100},{asset:'FONDO',name:'Bonds',value:100}]
+        p.closing=800
+        p.transit=0
+        const a=bookRisk(end,true), b=bookRisk(end,false)
+        return [a.loss,a.score,b.loss,b.score,scoreCard(true).includes(money(815)),
+          scoreCard(false).includes(money(615)),bookRiskPage().includes('¿Cómo se calcula el riesgo?')]
+      } finally {Object.assign(p,saved)}
+    }""")==[185,4,185,5,True,True,True]
 
 
 def ingress(db,user,private=False):

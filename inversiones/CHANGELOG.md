@@ -1,3 +1,9 @@
+# 0.11.0-beta.17
+
+- Distribución permite activar o desactivar Ahorros líquidos independientemente de los tres grupos de inversiones.
+- Riesgo incluye oro y criptoactivos, explica la escala y muestra el importe restante tras la caída simulada con y sin cuentas.
+- Se conservan datos y configuración. Actualiza con copia de seguridad, sin reimportar.
+
 # 0.11.0-beta.16
 
 - Inversiones agrupa fondos, cartera Metal y acciones y ETF en bloques desplegables. Los ETC y ETP se incluyen en el último grupo. Cada bloque muestra valor de mercado, capital invertido, plusvalía latente y rentabilidad.

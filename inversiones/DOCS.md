@@ -6,7 +6,9 @@ La aplicación abre la cartera privada del usuario autorizado. **Ver demo** carg
 
 En **Inversiones**, pulsa la cabecera de cada grupo para plegar su tabla. La rentabilidad de cada grupo divide su plusvalía latente entre el coste de sus posiciones abiertas. Si falta una valoración, el resultado del grupo queda pendiente. Puedes marcar posiciones de varios grupos para ver sus indicadores conjuntos.
 
-En **Patrimonio → Distribución**, los tres botones activados muestran el patrimonio completo. Desactiva uno o dos para comparar solo las inversiones seleccionadas, sin cuentas ni efectivo en tránsito. El filtro no altera el Resumen. Revisa las sugerencias de Oro y Criptoactivos por nombre. La clase que guardes por ISIN tiene prioridad. El modelo de riesgo y los objetivos de tres clases no contemplan oro ni criptoactivos, por lo que su puntuación y desviación quedan pendientes si los hay.
+En **Patrimonio → Distribución**, combina Fondos, Cartera Metal, Acciones y ETF y Ahorros líquidos. Mantén al menos un grupo activo. El efectivo en tránsito solo aparece con los cuatro grupos activos. Los filtros no afectan al Resumen ni al riesgo. Revisa las sugerencias de Oro y Criptoactivos por nombre. La clase que guardes por ISIN tiene prioridad.
+
+**Riesgo patrimonial** simula pérdidas simultáneas del 5 % en renta fija, 25 % en renta variable, 15 % en oro y 50 % en criptoactivos. Las cuentas conservan su saldo. Se muestra cuánto quedaría con y sin cuentas. La nota sube un nivel al superar cada umbral de pérdida del 5 %, 10 %, 15 % y 20 %. La desviación de los objetivos de tres clases sigue pendiente cuando hay oro o criptoactivos.
 
 ## Actualización desde betas anteriores
 

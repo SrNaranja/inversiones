@@ -66,7 +66,8 @@ function inferredClass(name){
 }
 const assetGroups={funds:'Fondos',metal:'Cartera Metal',listed:'Acciones y ETF'}
 const groupOf=f=>f.asset==='METAL'?'metal':!f.asset||f.asset==='FONDO'?'funds':'listed'
-const allocationGroups=new Set(Object.keys(assetGroups))
+const allocationOptions={...assetGroups,cash:'Ahorros líquidos'}
+const allocationGroups=new Set(Object.keys(allocationOptions))
 const foldedGroups=new Set()
 function fundClass(f){
   const saved=store['class/'+f.isin]?.data??classDefaults[f.isin]
@@ -128,7 +129,7 @@ function setBook(book,preferred){
   assetFilter=''
   selectedAssets.clear()
   foldedGroups.clear()
-  Object.keys(assetGroups).forEach(key=>allocationGroups.add(key))
+  Object.keys(allocationOptions).forEach(key=>allocationGroups.add(key))
   ledger={periods,ops,quotes,balances,reports,revision:book.revision,sample:book.sample}
   document.body.dataset.book='csv'
   const idx=periods.findIndex(p=>p.month===(preferred||before))
@@ -202,12 +203,13 @@ function bookAlerts(){
   return list.length?note+`<aside class="alerts">${list.map(([i,text])=>`<button onclick="go(${i})">${text} →</button>`).join('')}</aside>`:note
 }
 function distributionFor(t,groups=null){
-  const p=ledger.periods[t],filtered=groups&&groups.size<Object.keys(assetGroups).length
+  const p=ledger.periods[t],filtered=groups&&groups.size<Object.keys(allocationOptions).length
+  const includeCash=!groups||groups.has('cash')
   const parts=classes.map(c=>({...c,amount:0}))
   const cashPart=parts[2]
   const buckets={fija:parts[0],variable:parts[1],
-    oro:{label:'Oro',color:'#bc8523',amount:0},
-    cripto:{label:'Criptoactivos',color:'#7453ab',amount:0},
+    oro:{label:'Oro',shock:15,color:'#bc8523',amount:0},
+    cripto:{label:'Criptoactivos',shock:50,color:'#7453ab',amount:0},
     pendiente:{label:'Sin clasificar',color:'#9c948e',amount:0}}
   let missing=false
   for(const f of p.funds){
@@ -215,14 +217,14 @@ function distributionFor(t,groups=null){
     if(f.value==null) missing=true
     else buckets[fundClass(f)].amount+=Number(f.value)
   }
-  if(filtered) parts.pop()
+  if(!includeCash) parts.pop()
   else cashPart.amount=liquid(t)
   for(const part of [buckets.oro,buckets.cripto,buckets.pendiente]) if(part.amount) parts.push(part)
   if(!filtered&&+p.transit) parts.push({label:'En tránsito',color:'#db9051',amount:+p.transit})
   const total=parts.reduce((s,x)=>s+(x.amount||0),0)
   for(const part of parts) part.weight=total&&part.amount!=null?100*part.amount/total:0
   const unknown=missing||buckets.pendiente.amount>0
-  return {parts,total,unknown,complete:!unknown&&(filtered||netWorth(t)!=null),cashPart}
+  return {parts,total,unknown,complete:!unknown&&(!includeCash||cashPart.amount!=null)&&(filtered||netWorth(t)!=null),cashPart}
 }
 function bookMix(mix=distributionFor(end)){
   const {parts,total,unknown,complete,cashPart}=mix
@@ -233,10 +235,10 @@ function bookMix(mix=distributionFor(end)){
     </section>`
 }
 function bookRisk(t,withCash){
-  const p=ledger.periods[t], {parts}=distributionFor(t)
+  const p=ledger.periods[t], {parts,unknown}=distributionFor(t)
   const base=withCash?netWorth(t):num(p.closing)
-  if(!base||parts.length>3) return null
-  const loss=parts[0].amount*.05+parts[1].amount*.25
+  if(!(base>0)||unknown||parts.some(part=>part.shock==null)) return null
+  const loss=parts.reduce((sum,part)=>sum+Math.round(part.amount*100)*part.shock,0)/10000
   const percent=100*loss/base
   return {loss,base,percent,score:1+[5,10,15,20].filter(x=>percent>x+1e-10).length}
 }
@@ -296,7 +298,7 @@ function kpiGuide(){
     <p>La TIR personal de cada fondo tiene en cuenta fechas e importes, incluidos los traspasos recibidos como inversión y los enviados como cobro. Para fondos cerrados se usa la última operación. En Actual, el último mes puede ser parcial y los precios provisionales. Pulsa el fondo para ver por qué falta una tasa.</p>
     <p><b>Comparativa.</b> La rentabilidad acumulada muestra el cambio de todo el periodo común. La anualizada lo expresa como una tasa anual equivalente con capitalización. Los índices simulados son ejemplos. Un guion indica que falta información o que el cálculo no procede.</p></details>
     <details><summary>Patrimonio y planificación · Riesgo, cobertura y objetivos</summary>
-    <p><b>Distribución</b> reparte el total conocido entre renta fija, renta variable, oro, criptoactivos, liquidez y activos sin clasificar. <b>Riesgo</b> simula una caída del 5 % en renta fija y del 25 % en variable. La nota sube de 1 a 5 al superar pérdidas del 5, 10, 15 y 20 % del total considerado. Es un escenario hipotético.</p>
+    <p><b>Distribución</b> reparte el total conocido entre renta fija, renta variable, oro, criptoactivos, liquidez y activos sin clasificar. <b>Riesgo</b> simula una caída del 5 % en renta fija, del 25 % en renta variable, del 15 % en oro y del 50 % en criptoactivos con las cuentas sin cambios. La nota sube de 1 a 5 al superar pérdidas del 5, 10, 15 y 20 % del total considerado. Es un escenario hipotético.</p>
     <p><b>Cobertura</b> divide el líquido disponible tras reservar el mínimo por los gastos mensuales. <b>Compras del mes</b> excluye traspasos. El cumplimiento divide esas compras por el objetivo mensual. La desviación compara el peso actual con el objetivo de cada categoría.</p></details>
   </details>`
 }
@@ -429,16 +431,16 @@ function bookAllocation(){
        `<option value="${key}" ${fundClass(f)===key?'selected':''}>${title}</option>`).join('')}</select>`
     return [[escapeName(f.name),f.isin+(suggested?' · Sugerida':''),selector,amount(f.value)]]
   })
-  const buttons=Object.entries(assetGroups).map(([key,title])=>{
+  const buttons=Object.entries(allocationOptions).map(([key,title])=>{
     const active=allocationGroups.has(key)
     return `<button aria-pressed="${active}" ${active&&allocationGroups.size===1?'disabled':''} onclick="toggleAllocation('${key}')">${active?'✓ ':''}${title}</button>`
   }).join('')
   return `<div class="asset-switch" role="group" aria-label="Incluir en distribución">${buttons}</div>
-    <p class="footnote">${allocationGroups.size===3?'Patrimonio completo, incluidas las cuentas y el efectivo en tránsito.':'Solo inversiones seleccionadas, sin cuentas ni efectivo en tránsito.'}</p>
+    <p class="footnote">${allocationGroups.size===Object.keys(allocationOptions).length?'Patrimonio completo, incluidas las cuentas y el efectivo en tránsito.':'Solo los grupos seleccionados, sin efectivo en tránsito.'}</p>
     <div class="quick-charts"><section><div class="row"><h2>${complete?'Reparto financiero':'Importes conocidos'}</h2><b>${amount(total)}</b></div>
     ${parts.map(p=>`<div class="row allocation">${classNameTag(p)}<b>${amount(p.amount)}</b></div>`).join('')}
     <small>Los porcentajes se calculan sobre los importes conocidos. Revisa las clases sugeridas. Tu selección se guarda por ISIN para todos los meses.</small>
-    </section>${bookMix(mix)}</div>`+(rows.length?table('Clasificar activos',['Activo','ISIN o alias','Clase','Valor'],rows):'<p>Sin posiciones abiertas en la selección.</p>')
+    </section>${bookMix(mix)}</div>`+(rows.length?table('Clasificar activos',['Activo','ISIN o alias','Clase','Valor'],rows):allocationGroups.size===1&&allocationGroups.has('cash')?'':'<p>Sin posiciones abiertas en la selección.</p>')
 }
 function bookRiskPage(){
   const p=current(), top=p.funds.filter(x=>!x.closed).sort((a,b)=>b.value-a.value)
@@ -449,8 +451,13 @@ function bookRiskPage(){
     ['Volatilidad anualizada',signedRate(volatilidad(rates.slice(-36))),'Desde 12 meses completos'],
     ['Tres mayores',pctTop(3),'Sobre inversiones'],['Mayor posición',pctTop(1),+p.closing&&top.length?escapeName(top[0].name):'—']])+
     `<div class="wealth-duo">${[true,false].map(flag=>bookRisk(end,flag)?scoreCard(flag):
-      `<section><h2>${flag?'Inversiones y cuentas':'Solo inversiones'}</h2><p>Sin puntuación. Comprueba la valoración, el saldo y la clasificación. El modelo no cubre oro ni criptoactivos.</p></section>`).join('')}</div>
-      <p class="footnote">Simulación propia de una caída del 25 % en renta variable y del 5 % en renta fija. El efectivo se mantiene. Escala de 1 a 5 con umbrales de pérdida del 5 %, 10 %, 15 % y 20 %.</p>`+bookAlerts()
+      `<section><h2>${flag?'Inversiones y cuentas':'Solo inversiones'}</h2><p>Sin puntuación. Revisa las valoraciones, la clasificación y los traspasos en tránsito${flag?' y comprueba el saldo de las cuentas':''}.</p></section>`).join('')}</div>
+      <details class="method-risk"><summary>¿Cómo se calcula el riesgo?</summary>
+        <p>Simulamos una caída simultánea del 5 % en renta fija, del 25 % en renta variable (incluida la cartera Metal), del 15 % en oro y del 50 % en criptoactivos. El saldo de las cuentas se mantiene.</p>
+        <p>Multiplicamos cada importe por su caída y sumamos las pérdidas. Para obtener el porcentaje, dividimos esa pérdida entre el valor de las inversiones o entre el patrimonio completo. Con saldo positivo en cuentas, la misma pérdida en euros representa un porcentaje menor del patrimonio.</p>
+        <p>El nivel 1 llega hasta el 5 % de pérdida, el 2 hasta el 10 %, el 3 hasta el 15 % y el 4 hasta el 20 %. Por encima del 20 % corresponde el nivel 5.</p>
+        <p>Es un escenario hipotético para el periodo elegido. No predice la probabilidad de una caída ni la pérdida máxima. Los filtros de Distribución no cambian esta simulación.</p>
+      </details>`+bookAlerts()
 }
 
 let fundOrder='value',fundDirection=-1,showClosed=false
