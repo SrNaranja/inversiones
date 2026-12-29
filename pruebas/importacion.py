@@ -29,6 +29,40 @@ class Fondos(unittest.TestCase):
         self.assertTrue(result['canSave'],result)
         return servidor.funds(self.db,dict(request,confirm=result['token'],reviewed=True))
 
+    def test_activos_y_metal(self):
+        from fondos import EXTENDED, current_view
+        def row(*fields):
+            return ';'.join([*fields,*['']*(24-len(fields))])
+        a,b,c='XX0000000044','XX0000000055','XX0000000066'
+        start,day,stop='2024-01-02','2024-01-31','2024-02-29'
+        rows=[EXTENDED,
+              row(start,start,'Demo','A','COMPRA',a,'Prueba','2','50','USD','100','1','0','0','0','101','','ACCION','ABC','PRUEBA','','90.90'),
+              row(start,start,'Demo','B','COMPRA',b,'Indie','','','EUR','','','','','','100','','METAL'),
+              row(day,day,'Demo','C','COMPRA',b,'Metal','','','EUR','','','','','','15','','METAL'),
+              row(day,'','Demo','Ejemplo','ACCION',a,'Prueba','','60','USD'),
+              row(day,'','Demo','Informe','METAL',b,'Metal','','120','EUR','','','','','','','','','','','','','114','5'),
+              row(day,'','Corriente','Manual','SALDO',c,'Cuenta','','250','EUR'),
+              row(stop,stop,'Demo','V','VENTA',a,'Prueba','2','60','USD','120','1','0','0','0','119','','ACCION','ABC','PRUEBA','0.9'),
+              row(stop,'','Demo','Informe','METAL',b,'Metal','','125','EUR')]
+        file=lambda items:dict(mov='\n'.join(items))
+        self.assertEqual(self.preview(file(rows))[1]['periods'][0]['missing'],[a])
+        rows.append(row(day,'','Demo','Cambio','FX',c,'Cambio','','0.8','USD'))
+        saved=self.save(file(rows))
+        self.assertEqual([x['closing'] for x in saved['periods']],['216.00','125.00'])
+        self.assertEqual(saved['panel'][0]['invested'],'205.90')
+        self.assertEqual(saved['panel'][1]['sales'],'16.20')
+        self.assertTrue(saved['panel'][1]['funds'][0]['closed'])
+        self.assertEqual(saved['panel'][1]['funds'][1]['gain'],'10.00')
+        self.assertFalse(self.preview(file(rows))[1]['canSave'])
+        live=current_view(dict(saved['records'],extra=saved['extra']),[],date(2024,3,2))
+        self.assertEqual(live['closing'],'125.00')
+        self.assertFalse(self.preview(file([EXTENDED,rows[1].replace('90.90','')]))[1]['canSave'])
+        for kind in ('ETF','ETP','ETC'):
+            trial=[EXTENDED,rows[1].replace('ACCION',kind).replace(a,'XX0000000099').replace(';A;',';NEW;'),
+                   rows[4].replace('ACCION',kind).replace(a,'XX0000000099')]
+            self.assertEqual(self.preview(file(trial))[1]['periods'][0]['closing'],'312.00')
+        self.assertFalse(self.save(action='undo')['periods'])
+
     def test_twr(self):
         # 10 participaciones a 100, aportación de 1100 tras subir un 10 %,
         # y un segundo tramo del 10 %. La TWR acumulada debe ser el 21 %.

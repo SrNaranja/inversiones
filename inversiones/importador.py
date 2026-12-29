@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 from escenario import three_years, sample_balances
-from fondos import panel_history, parse, key_for, equivalent, evaluate, HEADERS
+from fondos import portfolio_rows, panel_history, parse, key_for, equivalent, evaluate, HEADERS
 
 EXAMPLES = Path(__file__).resolve().parent / 'ejemplos'
 
@@ -39,9 +39,9 @@ def read(conn, revision, cutoff=0):
     versions = {}
     for month, batch, data in conn.execute('SELECT month,batch,body FROM fund_closings WHERE batch>? ORDER BY batch DESC',(cutoff,)):
         versions.setdefault(month, []).append({'batch': batch, 'period': json.loads(data)})
+    moves,prices=portfolio_rows(book)
     return dict(revision=revision, examples=examples(), active=active_batch(conn,revision), history=history, versions=versions,
-                sample=book.get('sample'), panel=panel_history(book['periods'],[x['row'] for x in book['mov']],
-                    [x['row'] for x in book['vl']]),
+                sample=book.get('sample'), panel=panel_history(book['periods'],moves,prices),
                 extra=book.get('extra',[]),records={k:book[k] for k in HEADERS}, **summary(book))
 
 
@@ -148,7 +148,11 @@ def process(conn, data=None, *, private=False):
         raise ValueError()
     if sum(len(book[k]) for k in HEADERS)+len(book.get('extra',[]))>15000:
         raise ValueError('Demasiadas filas activas para esta demostración.')
-    periods, errors, warnings = evaluate([x['row'] for x in book['mov']], [x['row'] for x in book['vl']])
+    try:
+        moves,prices=portfolio_rows(book)
+        periods,errors,warnings=evaluate(moves,prices)
+    except ValueError as exc:
+        periods,errors,warnings=[],[str(exc)],[]
     if any(x['status']=='error' for x in changes):
         errors.append('Corrige las filas con error antes de guardar el lote.')
     book['periods'] = periods

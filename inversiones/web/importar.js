@@ -108,7 +108,7 @@ async function startImports(){
         filename=dotFile
       }
       const [header,...lines]=value.split(/\r\n?|\n/)
-      if(header!==book.examples.mov.split('\n')[0]){
+      if(![book.examples.mov.split('\n')[0],book.examples.mov.split('\n')[0]+extendedHeader].includes(header)){
         throw Error(header===book.examples.vl.split('\n')[0]?
           'Este archivo contiene precios. Puedes cargarlos en Opciones avanzadas.':
           'No reconozco el formato de movimientos. Pide al asistente que use las instrucciones descargables.')
@@ -143,7 +143,8 @@ async function startImports(){
     }
   }
   const sourceDate=r=>r?.fecha_operacion||r?.fecha_vl
-  const quoteLabel={VL:'Valor liquidativo',METAL:'Cartera Metal',ETF:'ETF',ACCION:'Acción',INDICE:'Índice',FX:'Cambio a EUR'}
+  const extendedHeader=';clase;ticker;mercado;cambio;neto_eur;aportado;rentabilidad'
+  const quoteLabel={ETC:'ETC',ETP:'ETP',SALDO:'Saldo bancario',VL:'Valor liquidativo',METAL:'Cartera Metal',ETF:'ETF',ACCION:'Acción',INDICE:'Índice',FX:'Cambio a EUR'}
   const quoteAmount=r=>r.precio.replace('.',',')+(r.tipo==='FX'?' EUR por '+r.divisa:r.tipo==='INDICE'?' puntos': ' '+r.divisa)
   function reviewMessages(d){
     const groups=new Map()
@@ -198,8 +199,8 @@ async function startImports(){
       <button id="cancel">Elegir otro archivo</button></div>
       <div class="csv-kpis">${card('Movimientos nuevos',count)}${card('Ya guardados',duplicate)}${card('Compras nuevas',eur(incoming))}</div>
       ${reviewMessages(d)}
-      ${prices?'<p>Precios y valoraciones nuevos o corregidos · '+prices+(p?.closing!=null?' · Cierre de fondos '+eur(p.closing):provisional(p)?' · Valor provisional '+eur(p.partial):'')+'</p>':''}
-      ${rows.some(x=>x.source==='extra')?'<p class="dot-info">Metal, ETF, acciones, índices y cambios se archivan aparte. Solo los fondos afectan al panel.</p>':''}
+      ${prices?'<p>Precios y valoraciones nuevos o corregidos · '+prices+(p?.closing!=null?' · Cierre de inversiones '+eur(p.closing):provisional(p)?' · Valor provisional '+eur(p.partial):'')+'</p>':''}
+      ${rows.some(x=>x.source==='extra')?'<p class="dot-info">Se valoran activos con movimientos. Para cotizaciones en otra divisa incluye FX de la misma fecha. Los saldos manuales del mes tienen prioridad.</p>':''}
       ${!d.errors.length&&!d.canSave?'<p>Todos los datos están en el histórico. No se volverán a sumar.</p>':''}
       <ul class="dot-lines">${details}</ul>
       <div class="row csv-actions">
@@ -292,7 +293,7 @@ async function startImports(){
       if(!value.trim()) continue
       // Antes de la petición, comprobar el identificador de cada línea física.
       const header=k==='fiscal'?'Fecha fiscal;Inversión;Valor de mercado;Resultado fiscal':book.examples[k].split('\n')[0]
-      if(value.split(/\r\n?|\n/,1)[0].replace(/^\uFEFF/,'')!==header){
+      if(![header,k==='mov'?header+extendedHeader:header].includes(value.split(/\r\n?|\n/,1)[0].replace(/^\uFEFF/,''))){
         throw Error('La cabecera de '+labels[k]+' debe ser '+header)
       }
       validateIds(k,value,attached)
@@ -371,7 +372,7 @@ async function startImports(){
     const rows=Object.entries(book.records).flatMap(([k,items])=>items.map(x=>[x.batch,labels[k],x.line,esc(x.raw)]))
     const events=book.history.map(x=>[x.id,x.created,x.undo?'Reversión de '+x.undo:'Importación',x.months.join(', ')||'—'])
     const extras=(book.extra||[]).map(({batch,row:r})=>[batch,short(sourceDate(r)),quoteLabel[r.tipo],esc(r.fondo),quoteAmount(r),esc(r.referencia)])
-    return `${extras.length?`<details id="stored-quotes"><summary>Otros cierres guardados · Fuera del panel (${extras.length})</summary>${grid(['Lote','Fecha','Tipo','Nombre','Valor','Fuente'],extras)}</details>`:''}
+    return `${extras.length?`<details id="stored-quotes"><summary>Series y saldos importados (${extras.length})</summary>${grid(['Lote','Fecha','Tipo','Nombre','Valor','Fuente'],extras)}</details>`:''}
       <details><summary>Líneas originales activas (${rows.length})</summary>${grid(['Lote','Origen','Línea','Registro original'],rows)}</details>
       <details><summary>Registro de lotes (${events.length})</summary>${grid(['Lote','Fecha UTC','Tipo','Cierres afectados'],events)}</details>`
   }
@@ -402,14 +403,15 @@ async function startImports(){
   function detail({period:p,batch}){
     const current=find('#csv-version').value==='0'
     const unvalued=p.positions.length>0&&p.positions.every(x=>x.value==null)&&!Number(p.transit)
+    const viaCSV=new Set(book.records.mov.filter(x=>x.row.clase).map(x=>x.row.isin))
     const lines=p.positions.map((x,i)=>[esc(x.name)+'<br><small>'+esc(x.portfolio)+' · '+esc(x.isin)+'</small>',fmt(x.units),fmt(x.price),short(x.date)+(x.age>0?'<br><small>'+x.age+' d antes del cierre</small>':''),
-      esc(x.source||'—'),eur(x.value),current?`<button class="link" data-quote="${i}">${x.price?'Editar VL':'Añadir VL'}</button>`:''])
+      esc(x.source||'—'),eur(x.value),viaCSV.has(x.isin)?'CSV':current?`<button class="link" data-quote="${i}">${x.price?'Editar VL':'Añadir VL'}</button>`:''])
     find('#csv-detail').innerHTML=`<div class="csv-kpis">
       ${card(p.closing==null?'Valoración parcial':'Cierre',unvalued?'Pendiente':eur(p.closing??p.partial))}
       ${card('Entradas',eur(p.inflow))}${card('Salidas',eur(p.outflow))}
       ${card('Resultado mensual',eur(p.profit))}${card('Resultado acumulado',eur(p.cumulative))}</div>
       ${p.issues.map(note).join('')}${p.missing.length?'<p class="dot-info">Movimientos guardados · Faltan precios de cierre para valorar todos los fondos.</p>':''}
-      ${grid(['Fondo','Participaciones','VL (€)','Fecha VL','Fuente','Valor',''],lines)}
+      ${grid(['Activo','Unidades','Precio (€)','Fecha','Fuente','Valor',''],lines)}
       <p>Apertura ${eur(p.opening)} · En tránsito ${eur(p.transit)} · Rentabilidad simple ${p.rate==null?'sin calcular por falta de valoración o de capital inicial':fmt(p.rate)+' %'}</p>
       ${current?monthOperations(p.month):''}
       <div id="csv-quote"></div><div class="row"><small>Ámbito local · Fecha de operación · Último VL disponible del mes · Sin TIR histórica</small>

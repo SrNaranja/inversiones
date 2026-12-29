@@ -2,7 +2,7 @@ const accountTypes = ['Corriente','Ahorro']
 const escapeName = s => s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 const axisMoney = n => new Intl.NumberFormat('es-ES',{notation:'compact',maximumFractionDigits:1}).format(n)+' €'
 function accountsAt(t){
-  if(ledger) return store[liquidKey(t)]?.data??sampleAccounts(t)??[]
+  if(ledger) return balancesFor(t)??[]
   return store['accounts/'+t]?.data??demoAccounts(t)
 }
 function accountCoverage(t){
@@ -118,7 +118,7 @@ function accountEditor(records){
     ${ledger&&!hasCash(end)?'<button id="zero-cash" onclick="zeroCash()">Confirmar saldo total de 0 €</button>':''}
     <div id="account-status" role="status"></div>
     ${records.map(a=>`<div class="account-item">
-      <div><b>${escapeName(a.name)}</b><small>${a.type}</small></div>
+      <div><b>${escapeName(a.name)}</b><small>${a.type}${a.estimated?' · Estimado por interpolación':''}</small></div>
       <div><b>${money(a.cents/100)}</b><small>Cambio mensual · ${accountChange(a,end)}</small></div>
       <button onclick="editAccount(${a.id})" aria-label="Editar saldo de ${escapeName(a.name)}">Editar</button>
     </div>`).join('')||'<p>Sin cuentas en este cierre. Puedes añadir una cuenta.</p>'}
@@ -139,6 +139,7 @@ async function saveAccounts(records,message){
   const buttons=dialog.querySelectorAll('button')
   buttons.forEach(b=>b.disabled=true)
   dialog.oncancel=e=>e.preventDefault()
+  records=records.filter(a=>!a.estimated)
   const ok=await persistDemo(ledger?liquidKey(end):'accounts/'+end,records)
   buttons.forEach(b=>b.disabled=false)
   dialog.oncancel=null
@@ -196,7 +197,7 @@ function editAccount(id){
       error.textContent='Introduce un saldo entre 0 y 99.999.999,99 €, con dos decimales como máximo.'
       return amount.focus()
     }
-    const next={id:id??Date.now(),name,type:kind.value,cents}
+    const next={id:current?.estimated?Date.now():id??Date.now(),name,type:kind.value,cents}
     saveAccounts(current?records.map(a=>a.id===id?next:a):[...records,next],'Saldo guardado para '+date(end).toLowerCase()+'.')
   }
   dialog.showModal()

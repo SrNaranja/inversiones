@@ -8,13 +8,49 @@ const rateText=v=>v==null?'—':pctSigned(Number(v))
 const localDay=d=>d?d.split('-').reverse().join('/'):'—'
 const monthLabel=s=>months[Number(s.slice(5))-1]+' '+s.slice(0,4)
 const liquidKey=t=>(ledger.sample?'sample-'+ledger.sample.batch:personal?'personal':'liquid')+'/'+ledger.periods[t]?.month
+// Los saldos estimados se derivan en memoria y nunca son extremos de otra interpolación.
+function realBalances(t){
+  if(!ledger.periods[t]) return null
+  return store[liquidKey(t)]?.data??ledger.balances?.get(ledger.periods[t].month)
+}
+function balancesFor(t){
+  if(!ledger.periods[t]) return null
+  if(ledger.sample) return store[liquidKey(t)]?.data??sampleAccounts(t)
+  const real=realBalances(t)
+  if(ledger.periods[t].sealed) return real
+  if(real?.length===0) return real
+  const rows=[...(real||[])]
+  const key=a=>a.type+'|'+a.name.trim().toLowerCase()
+  const used=new Set(rows.map(key))
+  const prior=new Map()
+  for(let i=t-1;i>=0;i--){
+    const values=realBalances(i)
+    if(values?.length===0) break
+    for(const a of values||[]){
+      if(!used.has(key(a))&&!prior.has(key(a))) prior.set(key(a),{a,i})
+    }
+  }
+  for(let j=t+1;prior.size&&j<ledger.periods.length;j++){
+    const values=realBalances(j)
+    if(values?.length===0) break
+    for(const b of values||[]){
+      const pair=prior.get(key(b))
+      if(!pair) continue
+      const {a,i}=pair
+      const cents=Math.round(a.cents+(b.cents-a.cents)*(t-i)/(j-i))
+      rows.push({...a,cents,estimated:true,id:-rows.length-1})
+      prior.delete(key(b))
+    }
+  }
+  return rows.length?rows:sampleAccounts(t)
+}
 function latestBalance(t){
   const period=ledger.periods[t]
-  if(!period?.live||store[liquidKey(t)]) return null
+  if(!period?.live||realBalances(t)) return null
   return Object.keys(store).filter(k=>k.startsWith('personal/')&&k<liquidKey(t)).sort().at(-1)
 }
 const sampleAccounts=t=>ledger.sample?.balances[ledger.periods[t]?.month]??store[latestBalance(t)]?.data
-const hasCash=t=>!!(store[liquidKey(t)]||sampleAccounts(t))
+const hasCash=t=>!!balancesFor(t)
 const liquid=t=>hasCash(t)?cash(t):null
 const netWorth=t=>{
   const close=ledger.periods[t]?.closing
@@ -28,7 +64,8 @@ function inferredClass(name){
   const equity=/\b(renta variable|equity|equities|stock|acciones|msci world|s&p ?500|small[ -]cap)\b/.test(n)
   return fixed===equity?'pendiente':fixed?'fija':'variable'
 }
-const fundClass=f=>store['class/'+f.isin]?.data??classDefaults[f.isin]??inferredClass(f.name)
+const fundClass=f=>store['class/'+f.isin]?.data??classDefaults[f.isin]??(['ACCION','METAL'].includes(f.asset)?'variable':inferredClass(f.name))
+const operationLabel=r=>r.clase==='METAL'?(r.tipo==='COMPRA'?'Aportación':'Retirada'):kindLabel[r.tipo]
 const kindLabel={COMPRA:'Compra',VENTA:'Venta',TRASPASO_ENTRADA:'Entrada por traspaso',TRASPASO_SALIDA:'Salida por traspaso',COMISION:'Comisión',DIVIDENDO:'Dividendo'}
 function setBook(book,preferred){
   const before=ledger?.periods[end]?.month
@@ -62,7 +99,18 @@ function setBook(book,preferred){
     if(!quotes.has(row.isin)) quotes.set(row.isin,new Map())
     quotes.get(row.isin).set(row.fecha_vl,Number(row.precio))
   }
-  ledger={periods,ops,quotes,revision:book.revision,sample:book.sample}
+  const balances=new Map(),reports=new Map()
+  for(const {row:r} of book.extra||[]){
+    const month=r.fecha_operacion.slice(0,7)
+    if(r.tipo==='METAL') reports.set(month+'/'+r.isin,r)
+    if(r.tipo!=='SALDO') continue
+    if(!balances.has(month)) balances.set(month,[])
+    const list=balances.get(month)
+    list.push({id:8000000000000+list.length,name:r.fondo,type:r.cartera,cents:Math.round(100*Number(r.precio))})
+  }
+  assetFilter=''
+  selectedAssets.clear()
+  ledger={periods,ops,quotes,balances,reports,revision:book.revision,sample:book.sample}
   document.body.dataset.book='csv'
   const idx=periods.findIndex(p=>p.month===(preferred||before))
   const valued=periods.findLastIndex(p=>p.closing!=null&&!p.oldest)
@@ -118,11 +166,11 @@ function investmentLabel(p){
 function coverageLabel(p){
   const active=p.funds.filter(f=>!f.closed)
   if(p.oldest) return 'VL más antiguo del '+localDay(p.oldest)+' · '+Math.round((Date.parse(p.asOf)-Date.parse(p.oldest))/86400000)+' días'
-  return active.filter(f=>f.value!=null).length+' de '+active.length+' fondos valorados'
+  return active.filter(f=>f.value!=null).length+' de '+active.length+(active.some(f=>f.asset&&f.asset!=='FONDO')?' activos valorados':' fondos valorados')
 }
 function bookStatus(){
   const p=current()
-  return (tour?'Ejemplo temporal · ':ledger.sample?'Prueba de 3 años · ':personal?'Cartera privada · ':'CSV · ')+periodState(p)+' · '+coverageLabel(p)+(hasCash(end)?' · '+accountsAt(end).length+' cuentas':' · Saldo pendiente')
+  return (tour?'Ejemplo temporal · ':ledger.sample?'Prueba de 3 años · ':personal?'Cartera privada · ':'CSV · ')+periodState(p)+' · '+coverageLabel(p)+(hasCash(end)?' · '+accountsAt(end).length+' cuentas'+(accountsAt(end).some(a=>a.estimated)?' · Saldo interpolado':''):' · Saldo pendiente')
 }
 function bookAlerts(){
   const p=current(), list=[]
@@ -321,7 +369,7 @@ function bookHome(){
 }
 function bookAccounts(){
   const records=accountsAt(end)
-  const summary=metrics([['Ahorros líquidos',amount(liquid(end)),hasCash(end)?'Saldo declarado':'Pendiente de indicar'],
+  const summary=metrics([['Ahorros líquidos',amount(liquid(end)),records.some(a=>a.estimated)?'Incluye estimaciones':hasCash(end)?'Saldo declarado':'Pendiente de indicar'],
     ...accountTypes.map(k=>[k,hasCash(end)?money(records.filter(x=>x.type===k).reduce((s,x)=>s+x.cents,0)/100):'—','Saldo al cierre'])],'wealth')
   const previous=latestBalance(end)
   return summary+(previous?'<p class="footnote">Se muestran los saldos de '+monthLabel(previous.slice(9))+'. Al editar se guardará una copia para este mes.</p>':'')+accountEditor(records)
@@ -333,7 +381,7 @@ function bookWealth(){
   const p=current(), total=netWorth(end)
   const funds=p.funds.filter(f=>!f.closed).map(f=>[escapeName(f.name),num(f.value)])
   if(+p.transit) funds.push(['En tránsito',+p.transit])
-  const accounts=accountsAt(end).map(a=>[escapeName(a.name)+' · '+a.type,a.cents/100])
+  const accounts=accountsAt(end).map(a=>[escapeName(a.name)+' · '+a.type+(a.estimated?' · Estimado':''),a.cents/100])
   const rows=list=>list.sort((a,b)=>(b[1]??-1)-(a[1]??-1)).map(([name,value])=>
     [name,amount(value),total>0&&value!=null?pct(100*value/total):'—'])
   const heads=['Posición','Valor','Peso en patrimonio']
@@ -350,12 +398,12 @@ async function classify(i,el){
 function bookAllocation(){
   const {parts,total}=distributionFor(end)
   const rows=current().funds.map((f,i)=>[escapeName(f.name),f.isin+(!store['class/'+f.isin]&&fundClass(f)!=='pendiente'?' · Sugerida':''),
-    `<select aria-label="Clase de ${escapeName(f.name)}" onchange="classify(${i},this)">${[['pendiente','Sin clasificar'],['fija','Renta fija'],['variable','Renta variable']].map(([key,title])=>
+    f.asset==='METAL'?'Renta variable':`<select aria-label="Clase de ${escapeName(f.name)}" onchange="classify(${i},this)">${[['pendiente','Sin clasificar'],['fija','Renta fija'],['variable','Renta variable']].map(([key,title])=>
        `<option value="${key}" ${fundClass(f)===key?'selected':''}>${title}</option>`).join('')}</select>`,amount(f.value)])
   return `<div class="quick-charts"><section><h2>${netWorth(end)==null?'Importes conocidos':'Reparto financiero'}</h2>
     ${parts.map(p=>`<div class="row allocation">${classNameTag(p)}<b>${amount(p.amount)}</b></div>`).join('')}
     <small>Los porcentajes se calculan sobre ${total?money(total):'los valores disponibles'}. Revisa las clases sugeridas por el nombre del fondo. Tu selección tiene prioridad y se guarda por ISIN para todos los meses.</small>
-    </section>${bookMix()}</div>`+table('Clasificar fondos',['Fondo','ISIN','Clase','Valor'],rows)+bookAlerts()
+    </section>${bookMix()}</div>`+table('Clasificar fondos',['Activo','ISIN o alias','Clase','Valor'],rows)+bookAlerts()
 }
 function bookRiskPage(){
   const p=current(), top=p.funds.filter(x=>!x.closed).sort((a,b)=>b.value-a.value)
@@ -407,7 +455,7 @@ function fundReturns(f,w=null){
   const exitPrice=exits.length&&exits.every(r=>+r.precio===+exits[0].precio)?Number(exits[0].precio):null
   const final=f.closed?(prices.get(finish)??exitPrice):num(f.price)
   if(final>0&&finish) prices.set(finish,final)
-  const {annual,note}=stale?{annual:null,note:tir.reason}:retornoProducto(ops,prices,final,finish,!!w)
+  const {annual,note}=f.asset==='METAL'?{annual:null,note:'Cartera agregada · La TIR usa las aportaciones y retiradas.'}:stale?{annual:null,note:tir.reason}:retornoProducto(ops,prices,final,finish,!!w)
   // Sin flujos intermedios las unidades se cancelan. Evita redondear saldos a céntimos.
   if(unchanged&&annual!=null&&+opening.units===+f.units) tir.rate=annual
   const profit=stale||f.value==null?null:Math.round((f.value-flows.reduce((sum,[,n])=>sum+n,0))*100)/100
@@ -458,23 +506,49 @@ function fundPlot(perf){
       <circle cx="315" cy="${y(line.at(-1))}" r="3" fill="var(--wine)"/>
     </svg><div class="row"><small>${monthLabel(selected[0].month)}</small><small>${monthLabel(selected.at(-1).month)}</small></div>`
 }
+const assetNames={FONDO:'Fondo',ACCION:'Acción',ETF:'ETF',ETC:'ETC',ETP:'ETP',METAL:'Cartera Metal'}
+let assetFilter=''
+const selectedAssets=new Set()
+function chooseAsset(code,on){
+  if(on) selectedAssets.add(code)
+  else selectedAssets.delete(code)
+  render()
+}
+function selectionStats(items){
+  const codes=new Set(items.map(f=>f.isin))
+  const sum=k=>items.every(f=>f[k]!=null)?Math.round(100*items.reduce((s,f)=>s+Number(f[k]),0))/100:null
+  const market=sum('value'),invested=sum('invested'),latent=market==null?null:market-invested
+  const stop=periodClose(current())
+  const ops=ledger.ops.filter(r=>codes.has(r.isin)&&Date.parse(r.fecha_operacion)<=stop)
+  const flows=ops.map(r=>[Date.parse(r.fecha_operacion),(['VENTA','DIVIDENDO','TRASPASO_SALIDA'].includes(r.tipo)?-1:1)*Number(r.neto)])
+  const tir=market==null||!items.length?{rate:null,reason:'Falta valoración'}:resultadoTir(flows,stop,market,true)
+  return {market,invested,latent,latentRate:latent!=null&&invested?100*latent/invested:null,net:sum('net'),gain:sum('gain'),tir}
+}
 function bookInvestments(){
   const p=current()
-  const labels=[['name','Fondo'],['units','Unidades'],['price','VL (€)'],['date','Fecha VL'],['value','Valor'],['weight','Peso'],['latent','Plusvalía latente'],['latentRate','Acumulada'],['tir','TIR personal'],['annual','Anualizada fondo'],['gap','Diferencia'],['invested','Capital invertido'],['average','Coste medio'],['profit','Mes'],['gain','Histórico']]
-  const positions=p.funds.map((f,i)=>({...f,i,...fundReturns(f),weight:+p.closing?f.value*100/p.closing:null})).filter(f=>!f.closed||showClosed)
+  if(!p.funds.some(f=>f.asset===assetFilter)) assetFilter=''
+  const labels=[['name','Activo'],['units','Unidades'],['price','Precio (€)'],['date','Fecha'],['value','Valor'],['weight','Peso'],['latent','Plusvalía latente'],['latentRate','Acumulada'],['tir','TIR personal'],['annual','Anualizada activo'],['gap','Diferencia'],['invested','Capital invertido'],['average','Coste medio'],['profit','Mes'],['gain','Histórico']]
+  const positions=p.funds.map((f,i)=>({...f,i,...fundReturns(f),weight:+p.closing?f.value*100/p.closing:null})).filter(f=>(!f.closed||showClosed)&&(!assetFilter||f.asset===assetFilter))
+  const checked=positions.filter(f=>selectedAssets.has(f.isin))
+  const group=checked.length?checked:positions
+  const subset=checked.length>0||!!assetFilter
+  const stats=subset?selectionStats(group):p
+  const controls=`<div class="row"><label>Tipo de activo <select onchange="assetFilter=this.value;selectedAssets.clear();render()"><option value="">Todos</option>${Object.entries(assetNames).filter(([k])=>p.funds.some(f=>f.asset===k)).map(([k,v])=>`<option value="${k}" ${k===assetFilter?'selected':''}>${v}</option>`).join('')}</select></label>
+    ${subset?`<small>Selección · ${group.length} · Desde la entrada de cada activo</small><button onclick="selectedAssets.clear();assetFilter='';render()">Ver todos</button>`:'<small>Marca activos para ver sus indicadores conjuntos.</small>'}</div>`
   positions.sort((a,b)=>{
     const x=a[fundOrder],y=b[fundOrder]
     if(x==null||y==null) return (x==null)-(y==null)
     return fundDirection*(['name','date'].includes(fundOrder)?x.localeCompare(y):x-y)
   })
   const headers=labels.map(([k,label])=>`<button onclick="sortFund('${k}')">${label}${fundOrder===k?fundDirection===1?' ↑':' ↓':''}</button>`)
-  const rows=positions.map(f=>[`<button class="name" onclick="bookDetail(${f.i})">${escapeName(f.name)}${f.closed?' · Cerrado':''}</button><small>${f.isin}</small>`,
-    compactUnits(f.units),f.price?.replace('.',',')??'—',localDay(f.date),amount(f.value),f.weight==null?'—':pct(f.weight),colored(f.latent),colored(f.latentRate,rateText),`<strong class="fund-tir">${colored(f.tir,signedRate)}</strong>`,colored(f.annual,signedRate),colored(f.gap,gapText),amount(f.invested),amount(f.average),colored(f.profit),colored(f.gain)])
-  return cards([['Valor de mercado',amount(p.market),'Posiciones abiertas'],['Capital invertido',amount(p.invested),'Coste de las posiciones abiertas'],
-    ['Plusvalía latente',colored(p.latent),'Valor menos coste'],['Rentabilidad',colored(p.latentRate,rateText),'Sobre el capital invertido']])+
+  const rows=positions.map(f=>[`<input type="checkbox" aria-label="Seleccionar ${escapeName(f.name)}" ${selectedAssets.has(f.isin)?'checked':''} onchange="chooseAsset('${f.isin}',this.checked)"> <button class="name" onclick="bookDetail(${f.i})">${escapeName(f.name)}${f.closed?' · Cerrado':''}</button><small>${assetNames[f.asset]||'Fondo'} · ${f.isin} ${escapeName(f.ticker||'')}</small>`,
+    f.asset==='METAL'?'—':compactUnits(f.units),f.asset==='METAL'?'—':f.price?.replace('.',',')??'—',localDay(f.date),amount(f.value),f.weight==null?'—':pct(f.weight),colored(f.latent),colored(f.latentRate,rateText),`<strong class="fund-tir">${colored(f.tir,signedRate)}</strong>`,colored(f.annual,signedRate),colored(f.gap,gapText),amount(f.invested),f.asset==='METAL'?'—':amount(f.average),colored(f.profit),colored(f.gain)])
+  return controls+cards([['Valor de mercado',amount(stats.market),'Posiciones abiertas'],['Capital invertido',amount(stats.invested),'Coste de las posiciones abiertas'],
+    ['Plusvalía latente',colored(stats.latent),'Valor menos coste'],['Rentabilidad',colored(stats.latentRate,rateText),'Sobre el capital invertido']])+
+    (subset?cards([['Beneficio histórico',change(stats.gain),'Incluye ventas y traspasos'],['Aportaciones netas',amount(stats.net),'Incluye flujos por activo'],['TIR personal',signedRate(stats.tir.rate),stats.tir.reason]]):'')+
     kpiGuide()+
-    table('Mis fondos',headers,rows,`<label><input type="checkbox" ${showClosed?'checked':''} onchange="showClosed=this.checked;render()"> Incluir cerrados</label>`)+
-    `<p class="footnote">Participaciones redondeadas. Pulsa un fondo para ver la cifra exacta. En tránsito · ${amount(p.transit)} · Costes e impuestos del mes · ${amount(p.charges)}${p.incompleteCosts?' (parcial)':''}</p>`+bookAlerts()
+    table('Mis inversiones',headers,rows,`<label><input type="checkbox" ${showClosed?'checked':''} onchange="showClosed=this.checked;selectedAssets.clear();render()"> Incluir cerrados</label>`)+
+    `<p class="footnote">Participaciones redondeadas. Pulsa un activo para ver la cifra exacta. En tránsito · ${amount(p.transit)} · Costes e impuestos del mes · ${amount(p.charges)}${p.incompleteCosts?' (parcial)':''}</p>`+bookAlerts()
 }
 function bookDetail(i,w=windowFor()){
   const original=current().funds[i], dialog=$('dialog')
@@ -491,6 +565,16 @@ function bookDetail(i,w=windowFor()){
     ['Capital invertido',amount(f.invested)],['Plusvalía latente',colored(f.latent)],['Rentabilidad latente',colored(f.latentRate,rateText)],
     ['Resultado de ventas',colored(f.sales)],['Resultado de traspasos de salida',colored(f.transfers)],['Capital neto del fondo',amount(f.net)],
     ['Resultado mensual',colored(f.profit)],['Rentabilidad simple del mes',rateText(f.rate)],['Beneficio acumulado',colored(f.gain)]]
+  if(f.asset==='METAL'){
+    rows.splice(0,2)
+    rows.splice(1,1)
+    const report=ledger.reports.get(w.list.at(-1).month+'/'+f.isin)
+    if(report?.aportado) rows.push(['Invertido publicado',amount(report.aportado)],['Diferencia con aportaciones netas',change(+f.net-report.aportado)])
+    if(report?.rentabilidad) rows.push(['Rentabilidad publicada desde inicio',rateText(report.rentabilidad)])
+  }else if(f.ticker){
+    rows.unshift(['Ticker y mercado',escapeName(f.ticker+' · '+f.exchange)])
+    rows[2][0]='Cotización en EUR'
+  }
   dialog.innerHTML=`<div class="row"><h2 id="detailTitle">${escapeName(f.name)}</h2><button aria-label="Cerrar" onclick="this.closest('dialog').close()">✕</button></div>
     ${periodControls(w,i)}<small>${f.isin} · ${date(w.b)}</small><div class="big">${amount(f.value)}</div>
     <div class="fund-rates">
@@ -531,12 +615,12 @@ function transferReview(p){
 function movementDetail(index){
   const r=ledger.ops[index],dialog=$('dialog')
   const rows=[['ISIN',r.isin],['Operación',kindLabel[r.tipo]],['Fecha',localDay(r.fecha_operacion)],['Fecha valor',localDay(r.fecha_valor)],
-    ['Participaciones',r.participaciones.replace('.',',')],['Precio',unitPrice(r)],['Neto',amount(r.neto)],['Referencia',r.referencia],['Traspaso',r.traspaso_id]]
+    ['Participaciones',r.participaciones.replace('.',',')],['Precio',unitPrice(r)],['Precio original',r.precio_original&&r.precio_original+' '+r.moneda],['Cambio a EUR',r.cambio],['Neto original',r.neto_original&&r.neto_original+' '+r.moneda],['Neto',amount(r.neto)],['Referencia',r.referencia],['Traspaso',r.traspaso_id]]
   dialog.innerHTML=`<div class="row"><h2 id="detailTitle">${escapeName(r.fondo)}</h2><button aria-label="Cerrar" onclick="this.closest('dialog').close()">✕</button></div>
     <dl class="detail-list">${rows.filter(([,v])=>v).map(([k,v])=>`<div class="row"><dt>${k}</dt><dd>${escapeName(v)}</dd></div>`).join('')}</dl>`
   dialog.showModal()
 }
-const unitPrice=r=>r.precio?r.precio.replace('.',',')+' €':'—'
+const unitPrice=r=>r.precio?Number(r.precio).toLocaleString('es-ES',{maximumFractionDigits:12})+' €':'—'
 function sortMoves(key){
   moveDirection=key===moveOrder?-moveDirection:1
   moveOrder=key
@@ -558,7 +642,7 @@ function filterMoves(){
     return moveDirection*((['participaciones','precio','neto'].includes(moveOrder)?Number(read(a))-Number(read(b)):read(a).localeCompare(read(b),'es'))||a.i-b.i)
   })
   const headers=labels.map(([k,label])=>`<button onclick="sortMoves('${k}')">${label}${moveOrder===k?moveDirection===1?' ↑':' ↓':''}</button>`)
-  const rows=ops.map(r=>[`<button class="name" onclick="movementDetail(${r.i})">${escapeName(r.fondo)}</button>`,kindLabel[r.tipo],localDay(r.fecha_operacion),localDay(r.fecha_valor),r.participaciones.replace('.',',')||'—',unitPrice(r),amount(r.neto)])
+  const rows=ops.map(r=>[`<button class="name" onclick="movementDetail(${r.i})">${escapeName(r.fondo)}</button>`,operationLabel(r),localDay(r.fecha_operacion),localDay(r.fecha_valor),r.participaciones.replace('.',',')||'—',unitPrice(r),amount(r.neto)])
   $('#movementResults').innerHTML=table('Movimientos · '+ops.length,headers,rows,
     `<div class="ranges">${[true,false].map(flag=>`<button class="${allMovements===flag?'on':''}" onclick="allMovements=${flag};filterMoves()">${flag?'Hasta este mes':'Solo este mes'}</button>`).join('')}</div>`)+
     (ops.length?'':'<p role="status">No hay movimientos con estos filtros.</p>')
@@ -569,7 +653,7 @@ function bookMovements(){
     ['Compras del mes',amount(p.purchases),'Sin traspasos'],['Operaciones',p.moves.length,date(end)]])+
     transferReview(p)+`<form id="moveFilters" onsubmit="return false" oninput="filterMoves()">
       <label>Buscar<input type="search" name="searchText" placeholder="Fondo o ISIN"></label>
-      <label>Fondo<select name="fund"><option value="">Todos los fondos</option>${p.funds.map(f=>`<option value="${f.isin}">${escapeName(f.name)}</option>`).join('')}</select></label>
+      <label>Activo<select name="fund"><option value="">Todos los activos</option>${p.funds.map(f=>`<option value="${f.isin}">${escapeName(f.name)}</option>`).join('')}</select></label>
       <label>Operación<select name="kind"><option value="">Todas</option>${Object.entries(kindLabel).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select></label>
       <label>Desde<input type="date" name="from"></label><label>Hasta<input type="date" name="to"></label>
       <button type="button" onclick="this.form.reset();allMovements=true;filterMoves()">Limpiar filtros</button></form>
@@ -731,7 +815,7 @@ function bookReport(){
     'Saldo en cuentas · '+amount(liquid(end)),'Patrimonio total · '+amount(netWorth(end)),
     ...p.issues.map(()=> 'Traspaso pendiente de conciliación'),
     ...(!hasCash(end)?['Saldo de cuentas sin declarar']:[]),'',
-    ...p.funds.map(f=>f.name+' · '+f.units.replace('.',',')+' participaciones · '+(f.closed?'Cerrado':f.value==null?'Precio pendiente':amount(f.value)+' · '+localDay(f.date)))]
+    ...p.funds.map(f=>f.name+' · '+(f.asset==='METAL'?'':f.units.replace('.',',')+' participaciones · ')+(f.closed?'Cerrado':f.value==null?'Precio pendiente':amount(f.value)+' · '+localDay(f.date)))]
   return `<section><h2>${date(end)}</h2><pre>${escapeName(lines.join('\n'))}</pre>
     <button class="primary" onclick="copyReport(this)">Copiar resumen para ChatGPT</button>
     <button onclick="exportBook('md')">Descargar Markdown</button>
@@ -741,7 +825,7 @@ function exportBook(format){
   const p=current()
   const quote=s=>'"'+(/^[\s]*[=@+\-]/.test(s)?"'":'')+s.replaceAll('"','""')+'"'
   const csv=['mes;fondo;participaciones;fecha_vl;precio;valor_eur;beneficio_mes;beneficio_acumulado',
-    ...p.funds.map(f=>[p.month,quote(f.name),f.units,f.date,f.price,f.value,f.profit,f.gain].join(';'))]
+    ...p.funds.map(f=>[p.month,quote(f.name),f.asset==='METAL'?'':f.units,f.date,f.asset==='METAL'?'':f.price,f.value,f.profit,f.gain].join(';'))]
   const text=format==='csv'?csv.join('\r\n'):'# '+date(end)+'\n\n'+$('pre').textContent.replace(/[\\\x60*_[\]<>]/g,'\\$&').replaceAll('\n','  \n')
   const link=document.createElement('a')
   link.download=periodState(p)+'-'+p.month+'-lote-'+p.batch+'.'+format
@@ -756,7 +840,7 @@ function valuationControls(){
   if(!p.live&&!p.history) return ''
   const note=p.live?'Último movimiento · '+localDay(p.lastMove)+' · '+quoteDates(p):
     p.sealed?'Fotografía guardada · '+quoteDates(p):'Histórico · '+quoteDates(p)
-  const action=p.live?'<button onclick="reviewValuation(true)">Actualizar precios</button>':
+  const action=p.live?(p.funds.some(f=>!f.closed&&f.asset==='FONDO')?'<button onclick="reviewValuation(true)">Actualizar precios</button>':'<small>Actualiza las cotizaciones por CSV</small>'):
     p.sealed?'':'<button onclick="reviewValuation(false)">Cerrar mes</button>'
   return `<div class="valuation"><span>${note}</span>${action}</div>`
 }
@@ -764,13 +848,13 @@ function valuationControls(){
 let proposedPrices=''
 function reviewValuation(refresh){
   const p=current(), dialog=$('dialog')
-  const active=p.funds.filter(f=>!f.closed)
+  const active=p.funds.filter(f=>!f.closed&&(!refresh||f.asset==='FONDO'))
   const listPrices=items=>items.map(f=>`<li>${escapeName(f.name)} · ${localDay(f.date)} · ${f.price?f.price.replace('.',',')+' €':'Pendiente'} · ${escapeName(f.source||'')}</li>`).join('')
-  const saldos=store[liquidKey(end)]
+  const saldos=accountsAt(end).some(a=>a.estimated)?null:store[liquidKey(end)]
   const title=refresh?'Actualizar precios':'Cerrar '+date(end).toLowerCase()
   const ready=!refresh&&saldos&&p.closing!=null&&!p.missing.length
-  const info=refresh?'Se consultarán los ISIN en Finect. Importa primero los movimientos nuevos. Los precios solo actualizan la vista Actual.':
-    'Revisa las operaciones del mes, el último VL de cada fondo y los saldos. Si corriges estos datos, tendrás que revisar el cierre.'
+  const info=refresh?'Se consultarán los ISIN de fondos en Finect. Cotizados y Metal se actualizan por CSV. Importa primero los movimientos nuevos. Los precios solo actualizan la vista Actual.':
+    'Revisa las operaciones, el cierre de cada activo y los saldos reales. Para cotizados y Metal usa CSV. Si corriges estos datos, tendrás que revisar el cierre.'
   dialog.innerHTML=`<h2 id="detailTitle">${title}</h2><p>${info}</p>
     <p>${refresh?'Último movimiento · '+localDay(p.lastMove):p.moves.length+' movimientos · Saldos '+amount(liquid(end))}</p>
     <ul class="quote-list">${listPrices(active)}</ul>
@@ -820,7 +904,7 @@ function reviewValuation(refresh){
       render()
       if(!refresh){dialog.close();return}
       notice.textContent=received+' de '+total+' respuestas válidas. Se conserva el último precio conocido de cada fondo.'+(details?'\n'+details:'')
-      dialog.querySelector('ul').innerHTML=listPrices(current().funds.filter(f=>!f.closed))
+      dialog.querySelector('ul').innerHTML=listPrices(current().funds.filter(f=>!f.closed&&f.asset==='FONDO'))
       action.hidden=true
       $('#dismiss').textContent='Volver'
     }catch{

@@ -221,7 +221,7 @@ def remember(conn,key,data):
 
 def dashboard(conn,book):
     quotes=[json.loads(r[0]) for r in conn.execute("SELECT body FROM settings WHERE key LIKE 'quote/%'")]
-    book['live']=current_view(book['records'],quotes,date.today())
+    book['live']=current_view(dict(book['records'],extra=book['extra']),quotes,date.today())
     book['sealed']={}
     for key,body in conn.execute("SELECT key,body FROM settings WHERE key LIKE 'snapshot/%'"):
         month=key.split('/')[1]
@@ -263,7 +263,8 @@ def funds(path, data=None, *, private=False):
             (p for p in prior['periods'] if p['month']==data['month']),None)
         if not selected or (data.get('month') and data['month']>=date.today().isoformat()[:7]):
             raise ValueError()
-        codes=sorted({x['isin'] for x in selected['positions']})
+        csv_only={x['row']['isin'] for x in prior['records']['mov'] if x['row'].get('clase')}
+        codes=sorted({x['isin'] for x in selected['positions']}-csv_only)
         with ThreadPoolExecutor(max_workers=4) as pool:
             received=list(pool.map(fetch_quote,codes))
     with contextlib.closing(open_existing(path)) as conn, conn:

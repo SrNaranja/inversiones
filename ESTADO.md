@@ -1,7 +1,12 @@
+# Inversiones · 0.11.0-beta.15
+
+- Se incorporan los cotizados, la cartera gestionada agregada, los filtros y KPI por selección, los saldos importados y la interpolación entre observaciones reales. Sin migración de esquema. CSV de 17 o 24 columnas.
+- Los precios de cotizados, tipos de cambio y valoraciones de la cartera gestionada se importan por CSV. Finect solo consulta fondos. Los importes publicados de Metal se distinguen de los flujos transferidos.
+- En Cloud se verificaron la lectura de la beta 14 sin reimportar, la importación mixta, selección, interpolación y restauración en otra carpeta con Ingress simulado y datos ficticios. Falta validar en HAOS físico.
+
 # Inversiones · 0.11.0-beta.14
 
 - Resumen muestra la rentabilidad simple de las posiciones abiertas al final del periodo. Rentabilidad conserva la acumulada enlazada. La guía explica las dos cifras. Sin cambios en los datos ni en la instalación.
-- Pendiente para más adelante en Inversiones — seleccionar activos o tipos (fondos, acciones y ETF) y calcular los indicadores conjuntos de la selección.
 
 # Inversiones · 0.11.0-beta.13
 

@@ -24,9 +24,15 @@ Introduce los saldos del mes en **Patrimonio → Cuentas** o confirma explícita
 
 ## Importar
 
-Abre **Importar CSV → Elegir archivo**. Selecciona un histórico o un mes en el formato de 17 columnas de las instrucciones de Dot. Revisa la vista previa y confirma solo si los movimientos y avisos cuadran. Los históricos pueden incluir varios meses. Reserva los nombres MyInvestor-AAAA-MM.csv para un único mes. Para precios en archivo separado o datos fiscales utiliza Opciones avanzadas.
+Abre **Importar CSV → Elegir archivo**. Selecciona un histórico o un mes en el formato de 17 o 24 columnas de las instrucciones de Dot. Revisa la vista previa y confirma solo si los movimientos y avisos cuadran. Los históricos pueden incluir varios meses. Reserva los nombres MyInvestor-AAAA-MM.csv para un único mes. Para precios en archivo separado o datos fiscales utiliza Opciones avanzadas.
 
-La aplicación valida el formato y el dígito de control del ISIN. Contrasta los importes con tus justificantes. Solo se calculan posiciones de fondos en euros. Las otras series de cierre se archivan aparte. Los índices de comparación siguen simulados. Sin precios de cierre pueden quedar valoraciones pendientes. Evita datos del titular o números de cuenta. Protege los CSV, informes y copias.
+La aplicación valida el formato y el dígito de control del ISIN. Contrasta los importes con tus justificantes. El CSV ampliado permite importar acciones, ETF, ETC, ETP y la cartera Metal. Consulta la cabecera en Instrucciones comunes. Actualizar precios sigue consultando Finect solo para fondos. Importa los precios de los demás activos por CSV, con FX de la misma fecha si cotizan en otra divisa. Conserva los movimientos de los activos vendidos y los cierres de los meses en que estaban abiertos.
+
+En Inversiones filtra por tipo o marca varias filas. La selección muestra resultados desde la entrada de cada activo hasta la valoración elegida. Incluye cerrados para sumar también valores vendidos. Los traspasos se cuentan como flujos de cada activo. Para Metal registra únicamente aportaciones y retiradas externas y el valor total publicado. La ficha distingue lo transferido de lo invertido según el informe.
+
+En Cuentas se interpolan linealmente los meses sin saldo entre dos datos reales con el mismo nombre y tipo. Un mes editado manualmente tiene prioridad sobre el CSV. Un saldo estimado no se guarda como real. Revisa y guarda los saldos reales del mes en Cuentas antes de cerrar. Los saldos no intervienen en la TIR.
+
+ Los índices de comparación siguen simulados. Sin precios de cierre pueden quedar valoraciones pendientes. Evita datos del titular o números de cuenta. Protege los CSV, informes y copias.
 
 El servidor solo admite en modo HA solicitudes de Supervisor desde 172.30.32.2 con una única cabecera X-Remote-User-Id coincidente. Ingress elimina el prefijo variable. El puerto 8099 queda dentro de la red de aplicaciones. Si falla el acceso, comprueba el identificador y la compatibilidad de Supervisor con esa cabecera. Mantén las restricciones.
 

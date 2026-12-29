@@ -123,7 +123,124 @@ def parse_row(kind, row, es, attached, private):
     return notes
 
 
-CLOSING_TYPES = {'VL','METAL','ETF','ACCION','INDICE','FX'}
+LISTED = {'ETF','ETC','ETP','ACCION'}
+CLOSING_TYPES = LISTED | {'VL','METAL','INDICE','FX','SALDO'}
+EXTENDED = MOV+';clase;ticker;mercado;cambio;neto_eur;aportado;rentabilidad'
+
+
+def asset_row(row, es, private):
+    """Normaliza el efectivo y los costes a EUR. El lote conserva la línea original."""
+    asset=row.get('clase') or 'FONDO'
+    if asset not in LISTED | {'METAL','FONDO'}:
+        raise ValueError('Clase de activo desconocida.')
+    extra={k:row.pop(k) for k in EXTENDED.split(';')[17:] if k in row}
+    if row['tipo']!='METAL' and (extra.get('aportado') or extra.get('rentabilidad')):
+        raise ValueError('Los indicadores publicados solo se admiten en cierres de Metal.')
+    if row['tipo'] in CLOSING_TYPES:
+        if any(extra.get(k) for k in ('clase','ticker','mercado','cambio','neto_eur')):
+            raise ValueError('En cierres usa el tipo de la serie y deja vacíos los datos de ejecución.')
+        kind,q=monthly_quote(row,es,private)
+        for k in ('aportado','rentabilidad'):
+            if extra.get(k):
+                q[k]=format(number(extra[k],es,True),'f')
+        return kind,q,[]
+    if asset=='FONDO':
+        if any(extra.get(k) for k in ('ticker','mercado','cambio','neto_eur')):
+            raise ValueError('Indica la clase del activo cotizado.')
+        return 'mov',row,parse_row('mov',row,es,'',private)
+    row['clase']=asset
+    if asset=='METAL':
+        code=field(row,'isin').upper()
+        if private:
+            if not re.fullmatch('[A-Z0-9_-]{1,32}',code) or code.startswith('XX') or valid_isin(code):
+                raise ValueError('Usa un alias estable para Metal.')
+        else:
+            check_id(code,False)
+        row['isin']=code
+        for key in ('cartera','referencia','fondo'):
+            field(row,key)
+        for key in ('fecha_operacion','fecha_valor'):
+            row[key]=day(row[key],es)
+        if (row['tipo'] not in ('COMPRA','VENTA') or row['divisa']!='EUR'
+                or any(row[k] for k in ('traspaso_id','precio','bruto','comisiones','gastos','impuestos','retenciones'))
+                or any(extra.get(k) for k in ('ticker','mercado','cambio','neto_eur'))
+                or row['participaciones'] not in ('','1') or (row['participaciones'] and row['tipo']!='VENTA')):
+            raise ValueError('Metal admite aportación o retirada en EUR. Usa solo el neto y marca 1 únicamente en la retirada total.')
+        amount=number(row['neto'],es)
+        if amount<=0:
+            raise ValueError('Indica un neto positivo.')
+        row.update(neto=format(amount,'f'),bruto=format(amount,'f'))
+        return 'mov',row,[]
+    for k in ('ticker','mercado'):
+        row[k]=field(extra,k)
+    currency=row['divisa']
+    if not re.fullmatch('[A-Z]{3}',currency):
+        raise ValueError('Divisa inválida.')
+    row['divisa']='EUR'
+    notes=parse_row('mov',row,es,'',private)
+    if currency!='EUR':
+        native=D(row['neto'])
+        rate=number(extra['cambio'],es) if extra['cambio'] else None
+        actual=number(extra['neto_eur'],es) if extra['neto_eur'] else None
+        if not native or not (rate or actual) or rate==0 or actual==0:
+            raise ValueError('Falta el cambio en EUR por unidad o el neto liquidado en EUR.')
+        if rate and actual and abs(rate*native-actual)>CENT:
+            raise ValueError('El cambio no cuadra con el neto liquidado en EUR.')
+        rate=rate or actual/native
+        row.update(moneda=currency,precio_original=row['precio'],neto_original=row['neto'],cambio=format(rate,'f'))
+        for k in ('precio','bruto','comisiones','gastos','impuestos','retenciones'):
+            if row[k]:
+                row[k]=format(D(row[k])*rate,'f')
+        row['neto']=euros(actual or native*rate)
+    elif extra['cambio'] or extra['neto_eur']:
+        raise ValueError('Para EUR deja vacíos cambio y neto_eur.')
+    return 'mov',row,notes
+
+
+def portfolio_rows(book):
+    """Relaciona cierres de series con operaciones sin modificar los originales."""
+    moves=[dict(x['row']) for x in book['mov']]
+    prices=[x['row'] for x in book['vl']]
+    extras=[x['row'] for x in book.get('extra',[])]
+    types,metal,owners={},set(),{}
+    for r in sorted(moves,key=lambda x:x['fecha_operacion']):
+        code,kind=r['isin'],r.get('clase','FONDO')
+        if types.setdefault(code,kind)!=kind:
+            raise ValueError('Clases incompatibles para '+code)
+        if kind=='METAL':
+            if owners.setdefault(code,r['cartera'])!=r['cartera']:
+                raise ValueError('Usa una sola cartera por alias Metal.')
+            if r['tipo']=='COMPRA':
+                r['participaciones']='0' if code in metal else '1'
+                metal.add(code)
+            elif code not in metal:
+                raise ValueError('Retirada sin cartera abierta.')
+            elif r['participaciones']=='1':
+                metal.remove(code)
+            else:
+                r['participaciones']='0'
+    if any(types.get(q['isin'],'FONDO')!='FONDO' for q in prices):
+        raise ValueError('Para cotizados y Metal usa su tipo de cierre en lugar de VL.')
+    fx={}
+    for q in extras:
+        if q['tipo']=='FX':
+            key=q['fecha_operacion'],q['divisa']
+            if fx.setdefault(key,D(q['precio']))!=D(q['precio']):
+                raise ValueError('Cambios distintos para la misma fecha y divisa.')
+    for q in extras:
+        code,kind=q['isin'],q['tipo']
+        if kind not in LISTED | {'METAL'} or code not in types:
+            continue
+        if types[code]!=kind:
+            raise ValueError('El tipo de cierre no coincide con '+code)
+        day_,currency=q['fecha_operacion'],q['divisa']
+        rate=D(1) if currency=='EUR' else fx.get((day_,currency))
+        if rate:
+            prices.append(dict(isin=code,fecha_vl=day_,precio=format(D(q['precio'])*rate,'f'),
+                               fuente=q['referencia']+(' · FX '+currency if currency!='EUR' else ''),
+                               divisa='EUR',tipo=kind))
+    return moves,prices
+
 
 
 def monthly_quote(row, es, private):
@@ -133,7 +250,7 @@ def monthly_quote(row, es, private):
         raise ValueError('Un cierre no puede incluir datos de ejecución.')
     row['isin']=row['isin'].upper()
     typ, currency = row['tipo'],row['divisa']
-    if private and typ in ('METAL','FX','INDICE'):
+    if private and typ in ('METAL','FX','INDICE','SALDO'):
         if not re.fullmatch('[A-Z0-9_-]{1,32}',row['isin']) or row['isin'].startswith('XX'):
             raise ValueError('Usa un alias estable de la serie sin prefijo XX.')
     else:
@@ -142,7 +259,11 @@ def monthly_quote(row, es, private):
             or (typ=='FX' and currency=='EUR')):
         raise ValueError('Divisa incompatible con el tipo de cierre.')
     price=number(row['precio'],es)
-    if price<=0:
+    if typ=='SALDO':
+        if (currency!='EUR' or row['cartera'] not in ('Corriente','Ahorro') or len(row['fondo'])>32
+                or re.search(r'\d{6}',row['fondo']) or price>D('99999999.99') or price!=D(euros(price))):
+            raise ValueError('Revisa el alias, tipo de cuenta y saldo en EUR con hasta dos decimales.')
+    elif price<=0:
         raise ValueError('El cierre debe ser positivo.')
     row['fecha_operacion']=day(row['fecha_operacion'],es)
     row['precio']=format(price,'f')
@@ -157,7 +278,10 @@ def parse(kind, text, es=False, attached='', *, private=False):
     source = text.lstrip('\ufeff').splitlines(keepends=True)
     reader = csv.reader(source,delimiter=';',strict=True)
     fields = HEADERS[kind].split(';')
-    if next(reader,None)!=fields:
+    header=next(reader,None)
+    if kind=='mov' and header==EXTENDED.split(';'):
+        fields=header
+    if header!=fields:
         raise ValueError('Cabecera incorrecta. Usa el CSV de ejemplo con separador punto y coma.')
     result = []
     while True:
@@ -175,9 +299,8 @@ def parse(kind, text, es=False, attached='', *, private=False):
             if len(values)!=len(fields):
                 raise ValueError('Número de columnas incorrecto.')
             row=dict(zip(fields,(v.strip() for v in values)))
-            if kind=='mov' and row['tipo'] in CLOSING_TYPES:
-                item['source'],row=monthly_quote(row,es,private)
-                item['notes']=[]
+            if kind=='mov':
+                item['source'],row,item['notes']=asset_row(row,es,private)
             else:
                 item['notes']=parse_row(kind,row,es,attached,private)
             item['row']=row
@@ -200,7 +323,7 @@ def key_for(kind,row):
 
 def equivalent(a,b):
     numeric={'precio','participaciones','bruto','neto','comisiones','gastos','impuestos','retenciones'}
-    return all(a[k]==b[k] or (k in numeric and a[k] and b[k] and D(a[k])==D(b[k])) for k in a)
+    return a.keys()==b.keys() and all(a[k]==b[k] or (k in numeric and a[k] and b[k] and D(a[k])==D(b[k])) for k in a)
 
 
 def month_range(start, stop):
@@ -329,6 +452,8 @@ def _evaluate(moves,prices, *, as_of=None, current_quotes=None):
                 price=latest.get(isin)
                 if price:
                     estimates.append(price['fecha_vl'])
+            if price and price.get('tipo')=='METAL' and price['fecha_vl']<last_move[pos]:
+                price=None
             valuation=None
             if price is None:
                 missing.append(isin)
@@ -389,7 +514,7 @@ def _panel_history(periods, movements):
     for row in movements:
         months[row['fecha_operacion'][:7]].append(row)
     result = []
-    names, previous = {}, {}
+    names, previous, metadata = {}, {}, {}
     net = defaultdict(D)
     # Coste medio económico por cartera e ISIN. No hereda los lotes fiscales.
     held, costs = defaultdict(D), defaultdict(D)
@@ -403,6 +528,7 @@ def _panel_history(periods, movements):
         for row in sorted(months[month],key=lambda r:(r['fecha_operacion'],-SIGNS[r['tipo']])):
             isin = row['isin']
             names[isin] = row['fondo']
+            metadata[isin]=row
             typ, amount = row['tipo'], D(row['neto'])
             key = row['cartera'],isin
             if SIGNS[typ] > 0:
@@ -411,6 +537,8 @@ def _panel_history(periods, movements):
             elif SIGNS[typ] < 0:
                 units = D(row['participaciones'])
                 released = costs[key] if units == held[key] else costs[key]*units/held[key]
+                if row.get('clase')=='METAL' and not units:
+                    released=min(amount,costs[key])
                 held[key] -= units
                 costs[key] -= released
                 results = sales if typ == 'VENTA' else transfers
@@ -456,7 +584,8 @@ def _panel_history(periods, movements):
                 base = opening+inflows[isin]
                 if base>0:
                     rate = euros(100*profit/base)
-            funds.append(dict(isin=isin,name=names[isin],units=format(qty,'f'),closed=not parts,
+            meta=metadata[isin]
+            funds.append(dict(isin=isin,asset=meta.get('clase','FONDO'),ticker=meta.get('ticker'),exchange=meta.get('mercado'),name=names[isin],units=format(qty,'f'),closed=not parts,
                               date=quote.get('date'),price=quote.get('price'),source=quote.get('source'),
                               value=euros(value),net=euros(net[isin]),profit=euros(profit),rate=rate,
                               invested=euros(cost),average=euros(cost/qty if qty else None),
@@ -546,8 +675,9 @@ def _time_weighted(panel, periods, movements, prices):
 def current_view(records, quotes, today):
     """Calcula Actual incluso antes de la primera importación del mes."""
     cutoff=today.isoformat()
-    moves=[x['row'] for x in records['mov'] if x['row']['fecha_operacion']<=cutoff]
-    prices=[x['row'] for x in records['vl'] if x['row']['fecha_vl']<=cutoff]
+    moves,prices=portfolio_rows(records)
+    moves=[r for r in moves if r['fecha_operacion']<=cutoff]
+    prices=[r for r in prices if r['fecha_vl']<=cutoff]
     with localcontext() as ctx:
         ctx.prec=60
         periods,errors,warnings=_evaluate(moves,prices,as_of=today,current_quotes=quotes)

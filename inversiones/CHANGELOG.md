@@ -1,3 +1,10 @@
+# 0.11.0-beta.15
+
+- Acciones, ETF, ETC, ETP y cartera Metal agregada. Importación por CSV ampliado con importes en euros o en divisa y cierres con cambio a euros. Finect sigue limitado a fondos.
+- Filtros y selección de inversiones para consultar indicadores conjuntos. Las posiciones vendidas conservan su histórico.
+- Saldos por CSV e interpolación identificada entre dos saldos reales de la misma cuenta. Las estimaciones no intervienen en la TIR.
+- Actualiza con copia de seguridad. Se conserva el formato anterior, sin reimportar fondos. Consulta Instrucciones comunes para las nuevas columnas.
+
 # 0.11.0-beta.14
 
 - Resumen muestra la rentabilidad simple de las posiciones abiertas al final del periodo. Rentabilidad conserva la acumulada enlazada. La guía explica las dos cifras. Sin cambios en los datos ni en la instalación.

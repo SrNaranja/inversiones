@@ -152,6 +152,33 @@ def private_import(page,base):
     assert '840,00' in page.inner_text('.wealth')
 
 
+    # Añadir activos sin alterar el cierre de marzo ya confirmado.
+    from fondos import EXTENDED
+    def line(*cells):
+        return ';'.join([*cells,*['']*(24-len(cells))])
+    d='2024-04-08'
+    last='2024-04-30'
+    page.click('#import-now')
+    page.wait_for_selector('#choose')
+    upload('\n'.join([EXTENDED,
+        line(d,d,'Demo','M1','COMPRA','METAL','Gestionada','','','EUR','','','','','','100','','METAL'),
+        line(last,'','Demo','Informe','METAL','METAL','Gestionada','','110','EUR'),
+        line(d,d,'Demo','E1','COMPRA','ZZTEST000038','Cotizado','2','25','EUR','50','0','0','0','0','50','','ETF','DEMO','PRUEBA'),
+        line(last,'','Demo','Informe','ETF','ZZTEST000038','Cotizado','','30','EUR'),
+        line(last,'','Corriente','Informe','SALDO','CAJA','Cuenta','','200','EUR')]))
+    if page.locator('#reviewed').count():
+        page.check('#reviewed')
+    page.click('#confirm')
+    page.wait_for_selector('#csv-saved')
+    page.evaluate("selectPeriod('2024-04');go(1)")
+    assert page.evaluate('cash(end)')==200
+    page.get_by_label('Seleccionar Gestionada').check()
+    page.get_by_label('Seleccionar Cotizado').check()
+    assert '170,00' in page.inner_text('.kpi-cards')
+    page.get_by_role('button',name='Gestionada',exact=True).click()
+    assert 'Cartera agregada' in page.inner_text('dialog[open]')
+
+
 def ingress(db,user,private=False):
     with servidor.make_server(db,0,ingress_user=user,private=private) as http, sync_playwright() as pw:
         worker=threading.Thread(target=http.serve_forever,daemon=True)
@@ -230,7 +257,7 @@ def private_history(folder):
     denied(False)
     data=servidor.funds(db,private=True)
     assert len(data['periods'])==3
-    assert len(data['history'])==1 and len(data['extra'])==5
+    assert len(data['history'])==2 and len(data['extra'])==8
     assert data['sealed']['2024-03']
     assert set(servidor.state(db,private=True))=={'personal/2024-03'}
     with patch.object(servidor,'finect_quote',side_effect=OSError):
