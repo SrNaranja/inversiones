@@ -4,7 +4,7 @@ La aplicación abre la cartera privada del usuario autorizado. **Ver demo** carg
 
 ## Datos e informes
 
-**Estado de los datos** revisa el histórico importado hasta el mes seleccionado. Pulsa un mes para abrir el Resumen o el estado de las cuentas para revisar sus saldos. La tabla distingue la cobertura del cierre confirmado. Un guion indica que no había posiciones abiertas en ese grupo. Un saldo anterior procede de otro mes y un saldo interpolado se estima entre dos observaciones.
+**Estado de los datos** revisa el histórico importado hasta el mes seleccionado. Pulsa un mes para abrir el Resumen o el estado de las cuentas para revisar sus saldos. La tabla separa la cobertura de inversiones de la patrimonial. Los avisos bancarios se agrupan en un desplegable y cada indicador provisional explica su motivo. Un guion indica que no había posiciones abiertas en ese grupo. Un saldo anterior procede de otro mes y un saldo interpolado se estima entre dos observaciones.
 
 La antigüedad de cada precio se mide hasta el final del mes elegido o hasta la fecha de consulta en Actual. Los indicadores se evalúan desde el inicio. La TWR estricta solo se calcula para cierres con valoraciones suficientes. El diagnóstico no puede detectar operaciones o cuentas que nunca se hayan registrado.
 
@@ -32,7 +32,9 @@ Instala Inversiones desde la tienda de aplicaciones con el repositorio https://g
 
 **Actual** abre la cartera con las participaciones importadas, los precios más recientes disponibles y los últimos saldos conocidos. Revisa la fecha del último movimiento antes de valorar. Si faltan operaciones, importa primero el CSV. Un saldo de otro mes aparece identificado y no sustituye al saldo de cierre. El tramo final discontinuo es una estimación.
 
-**Actualizar precios** consulta las fichas públicas de Finect cuando lo solicitas. La consulta HTTPS incluye el ISIN y el proveedor puede ver la dirección IP de salida. Los saldos, importes, participaciones y credenciales no se envían. No hay consultas periódicas. Se comprueban identificador, fecha, divisa EUR e importe. Si cambia la ficha o falla la conexión, se conservan los valores conocidos. Los precios consultados se guardan por separado y un VL importado tiene prioridad para la misma fecha.
+**Actualizar precios** consulta bajo demanda los fondos por ISIN en Finect y los cotizados de Xetra y Madrid por símbolo y mercado en Yahoo Finance. Financial Times sirve como alternativa si la fuente principal falla o devuelve un precio anterior al conocido. El proveedor recibe el identificador público y puede ver la IP de salida. No se envían saldos, importes, participaciones ni credenciales. No hay consultas periódicas.
+
+La consulta solo cambia Actual. Revisa que el ticker y el mercado del CSV correspondan a la clase correcta. Usa XETR o XETRA para Xetra y XMAD o MADRID para Madrid. Las respuestas deben coincidir con la ficha solicitada, estar en EUR y tener fecha válida y precio positivo. La cotización puede tener retraso. Si falla la consulta se conserva el último precio conocido. El CSV prevalece a igualdad de fecha.
 
 **Cerrar mes** está disponible en Resumen para meses anteriores con histórico. Elige el mes después de importar sus movimientos. Revisa los precios de cada posición. Si faltan, **Buscar precios del mes** consulta Finect y comprueba también los precios conservados de ese mes. Si encuentra candidatos, abre la revisión del lote. Un candidato puede ser de mitad de mes. Verifica que sea el último VL publicado para ese mes antes de importarlo. Si falta o es anterior, usa **Importar CSV → Opciones avanzadas → Precios**. Una ficha actual no garantiza acceso a precios pasados.
 
@@ -42,7 +44,7 @@ Introduce los saldos del mes en **Patrimonio → Cuentas** o confirma explícita
 
 Abre **Importar CSV → Elegir archivo**. Selecciona un histórico o un mes en el formato de 17 o 24 columnas de las instrucciones de Dot. Revisa la vista previa y confirma solo si los movimientos y avisos cuadran. Los históricos pueden incluir varios meses. Reserva los nombres MyInvestor-AAAA-MM.csv para un único mes. Para precios en archivo separado o datos fiscales utiliza Opciones avanzadas.
 
-La aplicación valida el formato y el dígito de control del ISIN. Contrasta los importes con tus justificantes. El CSV ampliado permite importar acciones, ETF, ETC, ETP y la cartera Metal. Consulta la cabecera en Instrucciones comunes. Actualizar precios sigue consultando Finect solo para fondos. Importa los precios de los demás activos por CSV, con FX de la misma fecha si cotizan en otra divisa. Conserva los movimientos de los activos vendidos y los cierres de los meses en que estaban abiertos.
+La aplicación valida el formato y el dígito de control del ISIN. Contrasta los importes con tus justificantes. El CSV ampliado permite importar acciones, ETF, ETC, ETP y la cartera Metal. Consulta la cabecera en Instrucciones comunes. Importa por CSV la valoración de Metal, los cierres de cotizados y las cotizaciones de mercados no cubiertos, con FX de la misma fecha si cotizan en otra divisa. Conserva los movimientos de los activos vendidos y los cierres de los meses en que estaban abiertos.
 
 En Inversiones filtra por tipo o marca varias filas. La selección muestra resultados desde la entrada de cada activo hasta la valoración elegida. Incluye cerrados para sumar también valores vendidos. Los traspasos se cuentan como flujos de cada activo. Para Metal registra únicamente aportaciones y retiradas externas y el valor total publicado. La ficha distingue lo transferido de lo invertido según el informe.
 

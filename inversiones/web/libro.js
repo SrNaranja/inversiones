@@ -860,16 +860,18 @@ function bookChart(){
 function dataOverview(){
   const p=current(), list=ledger.periods.slice(0,end+1)
   const link=(i,target,label)=>`<button class="link" onclick="selectPeriod('${list[i].month}');go(${target})">${label} →</button>`
-  const issues=[], transfers=new Set(), totals={Completo:0,Pendiente:0,Provisional:0}
+  const issues=[], bank=[], transfers=new Set()
+  let valued=0,withCash=0,monthsDue=0
+  const badge=state=>`<span class="quality" data-state="${state}">${state}</span>`
   const coverage=list.map((period,i)=>{
     const active=period.funds.filter(f=>!f.closed)
     const balances=balancesFor(i)
     const estimated=balances?.filter(a=>a.estimated)||[]
     const carried=period.live&&!!latestBalance(i)
     const cashLabel=!balances?'Sin saldo registrado':carried?'Saldo anterior':estimated.length?'Con interpolación':balances.length?'Registrado':'Sin cuentas'
-    const issue=(text,target,label)=>issues.push([date(i),text,link(i,target,label)])
-    if(!balances||carried) issue(cashLabel,8,'Indicar saldo')
-    else if(estimated.length) issue('Saldo interpolado · '+estimated.map(a=>escapeName(a.name)).join(', '),8,'Revisar saldos')
+    const issue=(text,target,label,level='Pendiente')=>(target===8?bank:issues).push([date(i),badge(level),text,link(i,target,label)])
+    if(!balances||carried) issue(cashLabel,8,'Indicar saldo',carried?'Estimación':'Pendiente')
+    else if(estimated.length) issue('Saldo interpolado · '+estimated.map(a=>escapeName(a.name)).join(', '),8,'Revisar saldos','Estimación')
     else if(period.history&&!period.sealed&&!store[liquidKey(i)]) issue('Saldo importado pendiente de confirmar para el cierre',8,'Revisar cuentas')
     const groups=Object.keys(assetGroups).map(key=>{
       const funds=active.filter(f=>groupOf(f)===key)
@@ -877,52 +879,68 @@ function dataOverview(){
       const missing=funds.filter(f=>f.value==null)
       if(missing.length) issue('Sin valoración · '+missing.map(f=>escapeName(f.name)).join(', '),12,'Importar')
       const previous=funds.filter(f=>f.value!=null&&f.date&&f.date.slice(0,7)<period.month)
-      if(previous.length) issue('Valoración de otro mes · '+previous.map(f=>escapeName(f.name)).join(', '),key==='funds'?0:12,key==='funds'?'Revisar precios':'Importar')
+      if(previous.length) issue('Valoración de otro mes · '+previous.map(f=>escapeName(f.name)).join(', '),period.live&&key!=='metal'?0:12,period.live&&key!=='metal'?'Actualizar precios':'Importar',period.live?'Estimación':'Pendiente')
       return (funds.length-missing.length)+' de '+funds.length+(previous.length?' · Anterior':'')
     })
     for(const msg of period.issues){
       if(reviewDate(msg)||transfers.has(msg)) continue
       transfers.add(msg)
-      issue(escapeName(msg),2,'Revisar traspaso')
+      issue(escapeName(msg),2,'Revisar traspaso','Revisar')
     }
-    const incomplete=period.closing==null||period.missing.length||!balances
-    const provisional=period.provisional||period.oldest||estimated.length||carried||period.sealed===false
-    const state=period.live?'En curso':incomplete?'Pendiente':provisional?'Provisional':'Completo'
-    if(!period.live) totals[state]++
-    return [link(i,0,date(i)),...groups,link(i,8,cashLabel),state,periodState(period)]
+    const priced=period.closing!=null&&!period.missing.length&&active.every(f=>f.value!=null)
+    const assets=!priced?'Pendiente':period.live||period.oldest?'Estimación':period.provisional?'Provisional':'Completo'
+    const wealth=!priced||!balances?'Pendiente':estimated.length||carried?'Estimación':assets
+    if(!period.live){
+      monthsDue++
+      if(priced) valued++
+      if(priced&&balances&&!estimated.length&&!carried) withCash++
+    }
+    return [link(i,0,date(i)),...groups,link(i,8,cashLabel),badge(assets),badge(wealth),periodState(period)]
   })
   const unclassified=new Map()
   list.forEach((period,i)=>period.funds.forEach(f=>{
     if(!f.closed&&fundClass(f)==='pendiente') unclassified.set(f.isin,[i,f.name])
   }))
-  for(const [i,name] of unclassified.values()) issues.push([date(i),'Sin clasificar · '+escapeName(name),link(i,6,'Clasificar')])
+  for(const [i,name] of unclassified.values()) issues.push([date(i),badge('Pendiente'),'Sin clasificar · '+escapeName(name),link(i,6,'Clasificar')])
   const active=p.funds.filter(f=>!f.closed)
   const prices=active.map(f=>{
     const days=f.date?Math.round((periodClose(p)-Date.parse(f.date))/86400000):null
     return [escapeName(f.name),localDay(f.date),days==null?'Pendiente':days+' días',escapeName(f.source||'—')]
   })
   const {growth,tir}=periodStats(windowFor('0'))
-  const status=p.live||p.provisional||p.oldest||p.sealed===false?'Provisional':'Disponible'
-  const kpi=(title,value,reason,note=status)=>[title,value==null?'Pendiente':note,value==null?reason:'']
+  const reasons=[]
+  if(p.live) reasons.push('Mes en curso')
+  if(p.oldest||active.some(f=>f.date&&f.date.slice(0,7)<p.month)) reasons.push('Precios de otro mes')
+  if(p.issues.length) reasons.push(pendingTransfers(p)?'Traspasos pendientes de revisión':'Diferencias revisadas en traspasos')
+  if(p.sealed===false) reasons.push('Cierre pendiente de revisión')
+  if(p.provisional&&!reasons.length) reasons.push('Valoración provisional')
+  const cashReason=latestBalance(end)?'Saldo anterior':accountsAt(end).some(a=>a.estimated)?'Saldo interpolado':''
+  const kpi=(title,value,reason,note='Disponible',extra='')=>{
+    if(value==null) return [title,badge('Pendiente'),reason]
+    const why=[...reasons,extra].filter(Boolean).join(' · ')
+    return [title,badge(why?(p.live?'Estimación':'Provisional'):note),why]
+  }
   const risk=bookRisk(end,true)
   const indicators=[
     kpi('Valor de inversiones',p.closing,'Revisa precios y traspasos'),
     kpi('Patrimonio total',netWorth(end),hasCash(end)?'Falta la valoración de inversiones':'Falta el saldo de cuentas',
-      latestBalance(end)||accountsAt(end).some(a=>a.estimated)?'Provisional':status),
+      'Disponible',cashReason),
     kpi('Beneficio desde el inicio',p.cumulative,'Falta una valoración'),
     kpi('Rentabilidad simple',p.latentRate,'Requiere posiciones valoradas con coste de adquisición'),
-    kpi('Rentabilidad enlazada',growth,'Faltan tasas mensuales consecutivas',list.some(x=>x.provisional||x.live||x.oldest)?'Provisional':'Aproximada'),
+    kpi('Rentabilidad enlazada',growth,'Faltan tasas mensuales consecutivas','Aproximada',list.slice(0,-1).some(x=>x.provisional||x.oldest)?'Incluye meses provisionales':''),
     kpi('TIR personal',tir.rate,escapeName(tir.reason)),
     p.live?['TWR acumulada','Solo cierres','Consulta un mes anterior']:kpi('TWR acumulada',p.twr,escapeName(p.twrNote||'Revisa los cierres')),
-    kpi('Riesgo patrimonial',risk,'Comprueba saldos, valoraciones, clasificación y efectivo en tránsito','Simulación')
+    risk?['Riesgo patrimonial','Simulación','Escenario hipotético']:['Riesgo patrimonial',badge('Pendiente'),'Comprueba saldos, valoraciones, clasificación y efectivo en tránsito']
   ]
-  return cards([['Meses completos',totals.Completo,'Con valoración y saldo'],['Pendientes',totals.Pendiente,'Faltan datos'],
-    ['Provisionales',totals.Provisional,'Estimaciones o avisos'],['Activos valorados',active.filter(f=>f.value!=null).length+' de '+active.length,date(end)]])+
-    `<p class="footnote">Histórico hasta ${date(end)}. El mes en curso queda fuera de los recuentos. La cobertura indica activos valorados sobre posiciones abiertas. Un guion indica que no había posiciones. Un mes completo puede estar sin cerrar.</p>`+
-    table('Cobertura histórica',['Mes',...Object.values(assetGroups),'Cuentas','Datos','Cierre'],coverage.reverse())+
+  const heads=['Mes','Estado','Detalle','Acción']
+  return cards([['Inversiones',valued+' de '+monthsDue,'Meses con valoración'],['Patrimonio',withCash+' de '+monthsDue,'Meses valorados con saldo registrado'],
+    ['Saldos por revisar',bank.length,'Incluye estimaciones'],['Activos valorados',active.filter(f=>f.value!=null).length+' de '+active.length,date(end)]])+
+    `<p class="footnote">Cobertura hasta ${date(end)}. El mes en curso se excluye de los dos recuentos mensuales. Las valoraciones provisionales cuentan si tienen precio. Un guion indica que no había posiciones abiertas.</p>`+
+    table('Cobertura histórica',['Mes',...Object.values(assetGroups),'Cuentas','Inversiones','Patrimonio','Cierre'],coverage.reverse())+
     table('Antigüedad de precios · '+date(end),['Activo','Fecha','Antigüedad al corte','Fuente'],prices,link(end,1,'Ver inversiones'))+
-    (issues.length?table('Incidencias · '+issues.length,['Mes','Detalle','Acción'],issues):
-      '<section><h2>Incidencias</h2><p>Sin incidencias detectadas en los datos registrados.</p></section>')+
+    (bank.length?`<details class="kpi-guide"><summary>Saldos bancarios por revisar · ${bank.length}</summary>${table('Cuentas',heads,bank)}</details>`:'')+
+    (issues.length?table('Incidencias de inversiones · '+issues.length,heads,issues):
+      '<section><h2>Inversiones</h2><p>Sin incidencias detectadas en los datos registrados.</p></section>')+
     table('Indicadores desde el inicio · '+date(end),['Indicador','Estado','Motivo'],indicators)
 }
 function bookReport(){
@@ -963,7 +981,7 @@ function valuationControls(){
   if(!p.live&&!p.history) return ''
   const note=p.live?'Último movimiento · '+localDay(p.lastMove)+' · '+quoteDates(p):
     p.sealed?'Fotografía guardada · '+quoteDates(p):'Histórico · '+quoteDates(p)
-  const action=p.live?(p.funds.some(f=>!f.closed&&f.asset==='FONDO')?'<button onclick="reviewValuation(true)">Actualizar precios</button>':'<small>Actualiza las cotizaciones por CSV</small>'):
+  const action=p.live?(p.funds.some(f=>!f.closed&&f.asset!=='METAL')?'<button onclick="reviewValuation(true)">Actualizar precios</button>':'<small>Actualiza Metal por CSV</small>'):
     p.sealed?'':'<button onclick="reviewValuation(false)">Cerrar mes</button>'
   return `<div class="valuation"><span>${note}</span>${action}</div>`
 }
@@ -971,12 +989,12 @@ function valuationControls(){
 let proposedPrices=''
 function reviewValuation(refresh){
   const p=current(), dialog=$('dialog')
-  const active=p.funds.filter(f=>!f.closed&&(!refresh||f.asset==='FONDO'))
+  const active=p.funds.filter(f=>!f.closed&&(!refresh||f.asset!=='METAL'))
   const listPrices=items=>items.map(f=>`<li>${escapeName(f.name)} · ${localDay(f.date)} · ${f.price?f.price.replace('.',',')+' €':'Pendiente'} · ${escapeName(f.source||'')}</li>`).join('')
   const saldos=accountsAt(end).some(a=>a.estimated)?null:store[liquidKey(end)]
   const title=refresh?'Actualizar precios':'Cerrar '+date(end).toLowerCase()
   const ready=!refresh&&saldos&&p.closing!=null&&!p.missing.length
-  const info=refresh?'Se consultarán los ISIN de fondos en Finect. Cotizados y Metal se actualizan por CSV. Importa primero los movimientos nuevos. Los precios solo actualizan la vista Actual.':
+  const info=refresh?'Importa antes los movimientos. Se consultarán los fondos por ISIN en Finect y los cotizados por símbolo y mercado en Yahoo Finance, con Financial Times como alternativa. Solo se actualiza la vista Actual. Metal requiere el informe de MyInvestor por CSV.':
     'Revisa las operaciones, el cierre de cada activo y los saldos reales. Para cotizados y Metal usa CSV. Si corriges estos datos, tendrás que revisar el cierre.'
   dialog.innerHTML=`<h2 id="detailTitle">${title}</h2><p>${info}</p>
     <p>${refresh?'Último movimiento · '+localDay(p.lastMove):p.moves.length+' movimientos · Saldos '+amount(liquid(end))}</p>
@@ -986,7 +1004,7 @@ function reviewValuation(refresh){
     ${!refresh&&p.missing.length?'<p>Faltan precios de este mes. Puedes consultarlos o importar el CSV de cierre.</p><button id="fetch-month">Buscar precios del mes</button>':''}
     ${ready?'<label><input id="verify-month" type="checkbox"> Confirmo que los movimientos, los precios y los saldos corresponden al cierre del mes.</label>':''}
     <p role="status"></p><div class="row"><button id="dismiss">Cancelar</button>
-    ${refresh||ready?'<button class="primary" id="apply-valuation">'+(refresh?'Consultar Finect':'Confirmar cierre')+'</button>':''}</div>`
+    ${refresh||ready?'<button class="primary" id="apply-valuation">'+(refresh?'Consultar precios':'Confirmar cierre')+'</button>':''}</div>`
   dialog.querySelector('#dismiss').onclick=()=>dialog.close()
   if(!refresh&&!saldos) dialog.querySelector('#balance-link').onclick=()=>{dialog.close();go(8)}
   if(ready){
@@ -1011,7 +1029,7 @@ function reviewValuation(refresh){
       const {received,total,failures={}}=book.refreshed||{}
       const problems=Object.entries(failures).map(([isin,reason])=>[active.find(f=>f.isin===isin)?.name||isin,reason])
       const details=problems.length===total&&new Set(Object.values(failures)).size===1?problems[0][1]:problems.map(([name,reason])=>name+' · '+reason).join('\n')
-      if(query&&received===0) notice.className='negative'
+      if(query&&received<total) notice.className=received?'csv-note':'negative'
       if(query&&!refresh){
         const rows=book.candidates.filter(q=>p.missing.includes(q.isin)&&p.moves.every(r=>r.isin!==q.isin||r.fecha_operacion<=q.fecha_vl))
         if(!rows.length){
@@ -1026,8 +1044,8 @@ function reviewValuation(refresh){
       setBook(book,p.month)
       render()
       if(!refresh){dialog.close();return}
-      notice.textContent=received+' de '+total+' respuestas válidas. Se conserva el último precio conocido de cada fondo.'+(details?'\n'+details:'')
-      dialog.querySelector('ul').innerHTML=listPrices(current().funds.filter(f=>!f.closed&&f.asset==='FONDO'))
+      notice.textContent=received+' de '+total+' respuestas válidas. Se conserva el último precio conocido de cada activo.'+(details?'\n'+details:'')
+      dialog.querySelector('ul').innerHTML=listPrices(current().funds.filter(f=>!f.closed&&f.asset!=='METAL'))
       action.hidden=true
       $('#dismiss').textContent='Volver'
     }catch{

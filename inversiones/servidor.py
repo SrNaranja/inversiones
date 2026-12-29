@@ -9,12 +9,12 @@ import sqlite3
 import shutil
 import importador
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date
+from datetime import date, datetime, timezone
 from urllib.request import build_opener, HTTPRedirectHandler, Request
 from urllib.error import HTTPError
 from http.client import HTTPException
 from fondos import current_view, number
-from fondos import valid_isin
+from fondos import valid_isin, LISTED
 import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -196,20 +196,93 @@ def parse_finect(page,isin):
     return dict(isin=isin,fecha_vl=quote[1],precio=quote[2],divisa='EUR',tipo='VL',fuente='Finect')
 
 
-def fetch_quote(code):
-    try:
-        return finect_quote(code),None
-    except HTTPError as exc:
-        exc.close()
-        if 300<=exc.code<400:
-            return None,'Redirección rechazada'
-        return None,f'Finect respondió con HTTP {exc.code}'
-    except (OSError,HTTPException) as exc:
-        if isinstance(getattr(exc,'reason',exc),TimeoutError):
-            return None,'Tiempo de espera agotado'
-        return None,'No se pudo conectar con Finect'
-    except ValueError:
-        return None,'Ficha de Finect no válida o formato desconocido'
+# El mercado procede del CSV. Nunca buscar por nombre ni elegir otra bolsa.
+MARKETS={
+    **dict.fromkeys(('XETRA','XETR','GER','DE','XETRA EUR'),('DE','GER','Xetra')),
+    **dict.fromkeys(('MADRID','XMAD','BME','MCE','MC','BOLSA DE MADRID'),('MC','MCE','Madrid')),
+}
+def listing(f):
+    market=MARKETS.get((f.get('exchange') or '').strip().upper())
+    if not market:
+        raise ValueError('Mercado no compatible. Usa CSV.')
+    suffix,venue,label=market
+    ticker=(f.get('ticker') or '').strip().upper().removesuffix('.'+suffix).removesuffix(':'+venue+':EUR').removesuffix(':'+venue)
+    if not re.fullmatch('[A-Z0-9][A-Z0-9-]{0,14}',ticker):
+        raise ValueError('Símbolo no válido para esta bolsa. Revisa el CSV.')
+    return ticker+'.'+suffix,ticker+':'+venue,label
+
+def market_page(url):
+    req=Request(url,headers={'User-Agent':'Inversiones-HA/0.11'})
+    with build_opener(FinectRedirect).open(req,timeout=18 if url.startswith('https://markets.ft.com/') else 8) as response:
+        return response.read(500000).decode('utf8')
+
+def market_quote(f,day,price,source):
+    if day>date.today() or day.year<1970 or number(price)<=0:
+        raise ValueError()
+    return dict(isin=f['isin'],fecha_vl=day.isoformat(),precio=price,divisa='EUR',
+                tipo='VL' if f['asset']=='FONDO' else f['asset'],fuente=source)
+
+def yahoo_quote(f):
+    symbol,venue,label=listing(f)
+    raw=market_page('https://query1.finance.yahoo.com/v8/finance/chart/'+symbol+'?interval=1d&range=5d')
+    chart=json.loads(raw,parse_float=str)['chart']
+    meta=chart['result'][0]['meta']
+    if (chart.get('error') or meta['symbol']!=symbol or meta['currency']!='EUR'
+            or meta['exchangeName']!=venue.split(':')[1]):
+        raise ValueError()
+    day=datetime.fromtimestamp(meta['regularMarketTime'],timezone.utc).date()
+    return market_quote(f,day,str(meta['regularMarketPrice']),'Yahoo Finance '+label)
+
+def ft_quote(f):
+    if f['asset']=='FONDO':
+        section,symbol,label='funds',f['isin']+':EUR',''
+    else:
+        _,symbol,label=listing(f)
+        section='equities' if f['asset']=='ACCION' else 'etfs'
+        if section=='etfs':
+            symbol+=':EUR'
+    html=market_page('https://markets.ft.com/data/'+section+'/tearsheet/summary?s='+symbol)
+    if not re.search(r'<title>[^<]*, '+re.escape(symbol)+r' summary - FT.com</title>',html):
+        raise ValueError()
+    price=re.search(r'Price \(EUR\)</span><span class="mod-ui-data-list__value">([0-9,.]+)</span>',html)
+    if not price or not re.fullmatch(r'(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?',price[1]):
+        raise ValueError()
+    stamp=re.search(r'<div class="mod-disclaimer">[^<]*as of (\w{3} \d{1,2} \d{4})\b',html[price.end():price.end()+5000])
+    if not stamp:
+        raise ValueError()
+    day=datetime.strptime(stamp[1],'%b %d %Y').date()
+    return market_quote(f,day,price[1].replace(',','.'),('Financial Times '+label).strip())
+
+def fetch_quote(f):
+    if not valid_isin(f['isin']):
+        return None,'Identificador inválido'
+    if f['asset']=='FONDO':
+        providers=[('Finect',lambda x:finect_quote(x['isin']))]
+    else:
+        try:
+            listing(f)
+        except ValueError as exc:
+            return None,str(exc)
+        providers=[('Yahoo Finance',yahoo_quote)]
+    if not f.get('historical'):
+        providers.append(('Financial Times',ft_quote))
+    errors=[]
+    for name,get in providers:
+        try:
+            quote=get(f)
+            if f.get('date') and quote['fecha_vl']<f['date']:
+                reason='Precio anterior al conocido'
+            else:
+                return quote,None
+        except HTTPError as exc:
+            exc.close()
+            reason='Redirección rechazada' if 300<=exc.code<400 else 'HTTP '+str(exc.code)
+        except (OSError,HTTPException) as exc:
+            reason='Tiempo de espera agotado' if isinstance(getattr(exc,'reason',exc),TimeoutError) else 'Sin conexión'
+        except (ValueError,TypeError,KeyError,IndexError,AttributeError,OverflowError):
+            reason='Ficha, fecha, mercado o divisa no válidos'
+        errors.append(name+' · '+reason)
+    return None,' / '.join(errors)
 
 
 def remember(conn,key,data):
@@ -263,10 +336,15 @@ def funds(path, data=None, *, private=False):
             (p for p in prior['periods'] if p['month']==data['month']),None)
         if not selected or (data.get('month') and data['month']>=date.today().isoformat()[:7]):
             raise ValueError()
-        csv_only={x['row']['isin'] for x in prior['records']['mov'] if x['row'].get('clase')}
-        codes=sorted({x['isin'] for x in selected['positions']}-csv_only)
+        if data.get('month'):
+            csv_only={x['row']['isin'] for x in prior['records']['mov'] if x['row'].get('clase')}
+            targets=[dict(isin=code,asset='FONDO',historical=True)
+                     for code in sorted({x['isin'] for x in selected['positions']}-csv_only)]
+        else:
+            targets=[f for f in selected['funds'] if not f['closed'] and f['asset'] in LISTED | {'FONDO'}]
+        codes=[f['isin'] for f in targets]
         with ThreadPoolExecutor(max_workers=4) as pool:
-            received=list(pool.map(fetch_quote,codes))
+            received=list(pool.map(fetch_quote,targets))
     with contextlib.closing(open_existing(path)) as conn, conn:
         write=isinstance(data,dict) and ('confirm' in data or action in ('quotes','seal'))
         conn.execute('BEGIN IMMEDIATE' if write else 'BEGIN')

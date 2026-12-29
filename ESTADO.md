@@ -1,3 +1,10 @@
+# Inversiones · 0.11.0-beta.19
+
+- Actualizar precios consulta fondos y cotizados en EUR de Xetra y Madrid. Se incorporan Yahoo Finance y Financial Times. Metal y cierres de cotizados siguen por CSV.
+- Datos e informes separa inversiones y patrimonio, agrupa avisos de cuentas y explica los indicadores provisionales.
+- Actualiza con copia de seguridad. No se cambia el esquema ni se requiere reimportar.
+- Pruebas Cloud con histórico ficticio, Ingress simulado, fallos de proveedores, migración y restauración. Consultas de muestra a fichas públicas. Pendiente probar en HAOS físico.
+
 # Inversiones · 0.11.0-beta.18
 
 - Datos e informes reúne Estado de los datos, Importar e Informes. Movimientos conserva el histórico y la revisión de traspasos.

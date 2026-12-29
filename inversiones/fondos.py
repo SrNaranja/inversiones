@@ -402,7 +402,7 @@ def _evaluate(moves,prices, *, as_of=None, current_quotes=None):
     latest={}
     current=as_of.isoformat()[:7] if as_of else None
     if current and current==last:
-        for q in [*(current_quotes or []),*prices]:
+        for q in [*prices,*(current_quotes or [])]:
             if q['fecha_vl']<=as_of.isoformat() and q['fecha_vl']>latest.get(q['isin'],{}).get('fecha_vl',''):
                 latest[q['isin']]=q
     for month in months:

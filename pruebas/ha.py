@@ -98,7 +98,12 @@ def private_import(page,base):
     page.set_viewport_size(dict(width=390,height=844))
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
     page.set_viewport_size(dict(width=1280,height=850))
-    assert 'Sin saldo registrado' in page.inner_text('#content')
+    bank=page.locator('details').filter(has_text='Saldos bancarios por revisar')
+    assert not bank.evaluate('el=>el.open')
+    assert 'Mes en curso' in page.inner_text('#content')
+    assert 'Meses con valoración' in page.inner_text('#content')
+    bank.locator('summary').click()
+    assert 'Sin saldo registrado' in bank.inner_text()
     page.locator('.wealth-tabs').get_by_text('Informes',exact=True).click()
     assert page.locator('pre').count()==1
     page.locator('.wealth-tabs').get_by_text('Importar').click()
@@ -117,7 +122,7 @@ def private_import(page,base):
         page.wait_for_selector('text=2 de 2 respuestas')
         page.click('#dismiss')
     assert '840,00' in page.inner_text('.wealth')
-    with patch.object(servidor,'finect_quote',side_effect=TimeoutError):
+    with patch.object(servidor,'finect_quote',side_effect=TimeoutError), patch.object(servidor,'market_page',side_effect=TimeoutError):
         page.click('.valuation button')
         page.click('#apply-valuation')
         page.wait_for_selector('text=0 de 2 respuestas')
@@ -134,7 +139,7 @@ def private_import(page,base):
     page.click('#dismiss')
     page.select_option('.date select','2')
     assert 'Borrador' in page.inner_text('#statusLine')
-    with patch.object(servidor,'finect_quote',side_effect=OSError):
+    with patch.object(servidor,'finect_quote',side_effect=OSError), patch.object(servidor,'market_page',side_effect=OSError):
         page.click('.valuation button')
         page.click('#fetch-month')
         page.wait_for_selector('#review #confirm')
@@ -180,7 +185,7 @@ def private_import(page,base):
     upload('\n'.join([EXTENDED,
         line(d,d,'Demo','M1','COMPRA','METAL','Gestionada','','','EUR','','','','','','100','','METAL'),
         line(last,'','Demo','Informe','METAL','METAL','Gestionada','','110','EUR'),
-        line(d,d,'Demo','E1','COMPRA','ZZTEST000038','Cotizado','2','25','EUR','50','0','0','0','0','50','','ETF','DEMO','PRUEBA'),
+        line(d,d,'Demo','E1','COMPRA','ZZTEST000038','Cotizado','2','25','EUR','50','0','0','0','0','50','','ETF','DEMO','XETRA'),
         line(last,'','Demo','Informe','ETF','ZZTEST000038','Cotizado','','30','EUR'),
         line(last,'','Corriente','Informe','SALDO','CAJA','Cuenta','','200','EUR')]))
     if page.locator('#reviewed').count():
@@ -325,9 +330,18 @@ def private_history(folder):
     assert len(data['history'])==2 and len(data['extra'])==8
     assert data['sealed']['2024-03']
     assert set(servidor.state(db,private=True))=={'personal/2024-03','class/ZZTEST000038'}
-    with patch.object(servidor,'finect_quote',side_effect=OSError):
+    with patch.object(servidor,'finect_quote',side_effect=OSError), patch.object(servidor,'market_page',side_effect=OSError):
         retry=servidor.funds(db,dict(action='quotes',revision=data['revision']),private=True)
         assert retry['live']==data['live'] and retry['periods']==data['periods']
+    def fake_market(url):
+        assert '/DEMO.DE?' in url
+        return market_json()
+    with patch.object(servidor,'finect_quote',side_effect=OSError), patch.object(servidor,'market_page',side_effect=lambda url: fake_market(url) if 'yahoo' in url else ''):
+        updated=servidor.funds(db,dict(action='quotes',revision=data['revision']),private=True)
+    assert updated['refreshed']['total']==3 and updated['refreshed']['received']==1
+    assert updated['periods']==data['periods']
+    etf=next(f for f in updated['live']['funds'] if f['asset']=='ETF')
+    assert etf['source']=='Yahoo Finance Xetra' and float(etf['value'])==64
     servidor.state(db,dict(update,key='personal/2024-03',revision=1),private=True)
     data=servidor.funds(db,private=True)
     assert not data['sealed']['2024-03']
@@ -344,6 +358,29 @@ def private_history(folder):
         assert servidor.funds(restored,private=True)==data
         assert servidor.state(restored,private=True)==servidor.state(db,private=True)
 
+
+def market_json(**override):
+    meta=dict(symbol='DEMO.DE',currency='EUR',exchangeName='GER',regularMarketTime=1730293200,regularMarketPrice=32)
+    meta.update(override)
+    return json.dumps(dict(chart=dict(result=[dict(meta=meta)])))
+
+def listed_quotes():
+    f=dict(asset='ETP',exchange='XETR',ticker='DEMO',isin='ZZTEST000038')
+    ft=('<title>Demo, DEMO:GER:EUR summary - FT.com</title>Price (EUR)</span>'
+        '<span class="mod-ui-data-list__value">32.25</span>'
+        '<div class="mod-disclaimer">Data delayed, as of Oct 31 2024 16:00 GMT.</div>')
+    for bad in [dict(currency='USD'),dict(symbol='OTRO.DE'),dict(exchangeName='MCE'),dict(regularMarketPrice=-1),dict(regularMarketTime=9999999999)]:
+        with patch.object(servidor,'market_page',side_effect=[market_json(**bad),ft]):
+            q,error=servidor.fetch_quote(f)
+            assert not error and q['precio']=='32.25' and q['fuente']=='Financial Times Xetra'
+    with patch.object(servidor,'market_page',side_effect=[market_json(),ft]):
+        assert not servidor.fetch_quote(dict(f,date='2024-11-01'))[0]
+    with patch.object(servidor,'market_page') as get:
+        assert not servidor.fetch_quote(dict(f,ticker='DEMO/OTRO'))[0]
+        assert not servidor.fetch_quote(dict(f,exchange='desconocido'))[0]
+        get.assert_not_called()
+    with patch.object(servidor,'market_page',return_value=market_json(symbol='DEMO.MC',exchangeName='MCE')):
+        assert servidor.fetch_quote(dict(f,asset='ACCION',exchange='Madrid'))[0]['fuente']=='Yahoo Finance Madrid'
 
 def quote_format():
     code='ZZTEST000012'
@@ -369,6 +406,7 @@ def quote_format():
 
 if __name__=='__main__':
     quote_format()
+    listed_quotes()
     for name,size in [('icon.png',(128,128)),('logo.png',(250,100))]:
         png=(servidor.ROOT/name).read_bytes()
         assert png.startswith(b'\x89PNG\r\n\x1a\n')
