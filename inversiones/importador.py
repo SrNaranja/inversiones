@@ -208,6 +208,9 @@ def process(conn, data=None, *, private=False):
     after = {p['month']:p for p in periods}
     changed = sorted(k for k in before.keys() | after.keys() if before.get(k)!=after.get(k))
     can_save = not errors and bool(undone or any(x['status']!='duplicate' for x in changes))
+    if private and warnings:
+        reviewed={key[7:] for key,body in conn.execute("SELECT key,body FROM settings WHERE key LIKE 'review/%'") if json.loads(body)}
+        warnings=[msg for msg in warnings if msg not in reviewed]
     review = bool(undone or warnings or any(x['status']=='correction' or
                   (x['status']=='new' and x['notes']) for x in changes))
     token = hashlib.sha256(json.dumps([revision,undone,book,changes],sort_keys=True).encode()).hexdigest()

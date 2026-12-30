@@ -86,7 +86,8 @@ def private_import(page,base):
     assert page.evaluate('current().live')
     assert page.inner_text('.date option:first-child')=='Actual'
     assert '821,00' in page.inner_text('.wealth'),page.inner_text('.wealth')
-    assert page.inner_text('.summary-donut strong')=='—'
+    assert page.inner_text('.summary-donut strong').endswith('%')
+    assert page.evaluate("inferredClass('MSCI ACWI USD (Acc)')")=='variable'
     assert 'TIR personal' in page.inner_text('.performance')
     page.reload()
     page.wait_for_selector('.dashboard')
@@ -187,6 +188,8 @@ def private_import(page,base):
         line(last,'','Demo','Informe','METAL','METAL','Gestionada','','110','EUR'),
         line(d,d,'Demo','E1','COMPRA','ZZTEST000038','Cotizado','2','25','EUR','50','0','0','0','0','50','','ETF','DEMO','XETRA'),
         line(last,'','Demo','Informe','ETF','ZZTEST000038','Cotizado','','30','EUR'),
+        line(last,'','Demo','Informe','VL','ZZTEST000012','Azul','','120','EUR'),
+        line(last,'','Demo','Informe','VL','ZZTEST000020','Verde','','60','EUR'),
         line(last,'','Corriente','Informe','SALDO','CAJA','Cuenta','','200','EUR')]))
     if page.locator('#reviewed').count():
         page.check('#reviewed')
@@ -281,6 +284,19 @@ def private_import(page,base):
     page.wait_for_selector('#csv-saved')
     page.evaluate("selectPeriod('2024-02');go(8)")
     assert page.evaluate('cash(end)')==123.45
+    page.evaluate('go(3,-1,true)')
+    page.set_viewport_size(dict(width=390,height=844))
+    page.click('#history-close')
+    page.wait_for_selector('dialog[open]')
+    assert 'Bloqueado' in page.inner_text('dialog') and 'Abril 2024' in page.inner_text('dialog')
+    assert page.evaluate('document.documentElement.scrollWidth<=innerWidth && document.querySelector("dialog").scrollWidth<=document.querySelector("dialog").clientWidth')
+    assert page.is_disabled('#seal-history')
+    page.check('#verify-history')
+    page.click('#seal-history')
+    page.wait_for_selector('text=Cierre completado')
+    page.reload()
+    page.wait_for_function("ledger?.periods.some(p=>p.month==='2024-04'&&p.sealed)")
+    assert page.evaluate("!ledger.periods[0].sealed&&!ledger.periods.at(-1).sealed")
 
 
 def ingress(db,user,private=False):

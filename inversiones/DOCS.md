@@ -1,4 +1,4 @@
-# Inversiones · beta para HAOS
+# Inversiones · 1.0.0 para HAOS
 
 La aplicación abre la cartera privada del usuario autorizado. **Ver demo** carga tres años de datos ficticios en memoria.
 
@@ -27,6 +27,16 @@ El respaldo local permanece dentro de los datos de la aplicación. Conserva adem
 ## Primera instalación
 
 Instala Inversiones desde la tienda de aplicaciones con el repositorio https://github.com/SrNaranja/inversiones. En Configuración indica en `usuario_id` el identificador de usuario de Home Assistant (32 caracteres hexadecimales en minúscula). Guarda e inicia. La base se crea vacía automáticamente solo en una instalación nueva.
+
+## Cerrar el histórico
+
+En **Datos e informes → Estado de los datos → Cerrar histórico**, revisa todos los meses anteriores sin cierre vigente, independientemente del periodo seleccionado. La consulta no guarda cambios. Despliega cada mes para ver los saldos, los importes y los motivos. Comprueba con tus extractos que estén todas las operaciones y cuentas.
+
+- **Verificado** indica que cuadran las participaciones, los flujos externos, la valoración con efectivo en tránsito, el patrimonio y el beneficio mensual.
+- **Con avisos** permite confirmar tras revisar, por ejemplo, ejecuciones similares con distinta referencia, diferencias entre importes de traspasos o precios de más de siete días al cierre. Un traspaso con diferencia puede mantener los indicadores provisionales.
+- **Bloqueado** requiere corregir los datos. Revisa las referencias duplicadas, los precios ausentes, los traspasos sin pareja, los descuadres y los saldos ausentes o interpolados. Si la cuenta está a cero, confírmalo en Cuentas.
+
+La casilla y el botón final confirman juntos los meses verificados y los que tienen avisos. Los saldos manuales prevalecen para todo el mes. Cuando solo hay saldos importados se aceptan directamente y conservan el vínculo con el lote. El mes en curso y los cierres vigentes quedan fuera. Si cambian los datos durante la revisión, recarga y vuelve a comprobarlos.
 
 ## Actual y cierres mensuales
 

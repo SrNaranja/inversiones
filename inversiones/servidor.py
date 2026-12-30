@@ -1,5 +1,6 @@
 """Servidor de demostración con ajustes y cierres ficticios. Sin dependencias externas."""
 import argparse
+import hashlib
 import contextlib
 import json
 import math
@@ -13,7 +14,8 @@ from datetime import date, datetime, timezone
 from urllib.request import build_opener, HTTPRedirectHandler, Request
 from urllib.error import HTTPError
 from http.client import HTTPException
-from fondos import current_view, number
+from fondos import current_view, number, audit_history
+from decimal import Decimal, localcontext
 from fondos import valid_isin, LISTED
 import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -317,24 +319,100 @@ def remember(conn,key,data):
     conn.execute('INSERT OR REPLACE INTO settings VALUES(?,?,?)',row)
 
 
+def imported_accounts(book):
+    balances={}
+    for item in book['extra']:
+        r=item['row']
+        if r['tipo']=='SALDO':
+            rows=balances.setdefault(r['fecha_operacion'][:7],[])
+            rows.append(dict(id=8000000000000+len(rows),name=r['fondo'],type=r['cartera'],
+                             cents=int(Decimal(r['precio'])*100)))
+    return balances
+
+
+def seal_history(conn,book,data):
+    # La revisión de la cartera y la de cada cuenta se verifican bajo el mismo bloqueo.
+    manual={key[9:]:(json.loads(body),rev) for key,body,rev in
+            conn.execute("SELECT key,body,revision FROM settings WHERE key LIKE 'personal/%'")}
+    imported=imported_accounts(book)
+    # Una cuenta con observaciones a ambos lados del hueco tendría un saldo interpolado.
+    known={**imported,**{m:rows for m,(rows,_) in manual.items()}}
+    gaps=set()
+    last={}
+    timeline=sorted(set(known)|{p['month'] for p in book['periods']})
+    for i,month in enumerate(timeline):
+        if known.get(month)==[]:
+            last.clear()
+        for a in known.get(month,[]):
+            key=a['type'],a['name'].strip().casefold()
+            if key in last:
+                gaps.update(range(last[key]+1,i))
+            last[key]=i
+    gaps={timeline[i] for i in gaps}
+    report=[]
+    with localcontext() as ctx:
+        ctx.prec=60
+        for i,(month,errors,notes) in enumerate(audit_history(book)):
+            if month>=date.today().isoformat()[:7] or book['sealed'].get(month):
+                continue
+            accounts,rev=manual.get(month,(imported.get(month),0))
+            if month in gaps and accounts:
+                errors.append('Hay saldos interpolados')
+            if not valid('personal/'+month,accounts,True):
+                errors.append('Falta confirmar un saldo real o cero')
+            accounts=accounts or []
+            names={(a['type'],a['name'].strip().casefold()) for a in accounts}
+            if len(names)!=len(accounts):
+                errors.append('Cuenta repetida')
+            if rev and imported.get(month):
+                notes.append('Prevalecen los saldos manuales del mes')
+            cash=sum(a['cents'] for a in accounts)
+            entry=book['periods'][i]
+            close=book['panel'][i].get('closing',entry['closing'])
+            worth=None if close is None else int(Decimal(close)*100)+cash
+            report.append(dict(month=month,errors=errors,notes=notes,revision=rev,
+                               accounts=accounts,worth=worth))
+    token=hashlib.sha256(json.dumps(report,sort_keys=True).encode()).hexdigest()
+    if 'months' not in data:
+        return dict(report=report,token=token)
+    selected=data['months']
+    eligible={r['month']:r for r in report if not r['errors']}
+    if (data.get('reviewed') is not True or not isinstance(selected,list) or not selected
+            or any(not isinstance(m,str) or m not in eligible for m in selected)
+            or len(set(selected))!=len(selected)):
+        raise ValueError()
+    if data.get('token')!=token:
+        return None
+    for month in selected:
+        row=eligible[month]
+        if not seal_month(conn,book,dict(month=month,accountRevision=row['revision'],reviewed=True),
+                          imported=row['accounts']):
+            raise ValueError()
+    return book
+
+
 def dashboard(conn,book):
     quotes=[json.loads(r[0]) for r in conn.execute("SELECT body FROM settings WHERE key LIKE 'quote/%'")]
     book['live']=current_view(dict(book['records'],extra=book['extra']),quotes,date.today())
     book['sealed']={}
+    imported=imported_accounts(book)
     for key,body in conn.execute("SELECT key,body FROM settings WHERE key LIKE 'snapshot/%'"):
         month=key.split('/')[1]
         seal=json.loads(body)
         versions=book['versions'].get(month,[])
         account=conn.execute('SELECT revision FROM settings WHERE key=?',('personal/'+month,)).fetchone()
         book['sealed'][month]=bool(versions and versions[0]['batch']==seal['batch'] and
-                                   account and account[0]==seal['accountRevision'])
+                                   (account[0]==seal['accountRevision'] if account else
+                                    seal['accountRevision']==0 and imported.get(month)==seal['accounts']))
     return book
 
 
-def seal_month(conn,book,data):
+def seal_month(conn,book,data,*,imported=None):
     month=data['month']
     entry=next((x for x in book['periods'] if x['month']==month),None)
     account=conn.execute('SELECT body,revision FROM settings WHERE key=?',('personal/'+month,)).fetchone()
+    if not account and imported is not None:
+        account=(json.dumps(imported),0)
     if (not entry or month>=date.today().isoformat()[:7] or not account or entry['missing']
             or data.get('reviewed') is not True or book['sealed'].get(month)):
         raise ValueError()
@@ -380,7 +458,10 @@ def funds(path, data=None, *, private=False):
             if data['revision']!=book['revision']:
                 return None
             if action=='seal':
-                return seal_month(conn,dashboard(conn,book),data)
+                dashboard(conn,book)
+                if data.get('history') is True:
+                    return seal_history(conn,book,data)
+                return seal_month(conn,book,data)
             saved=0
             failures={}
             for isin,(q,reason) in zip(codes,received):

@@ -1,4 +1,4 @@
-# Inversiones · Beta para Home Assistant OS
+# Inversiones · 1.0.0 para Home Assistant OS
 
 Aplicación para una cartera y sus cuentas. Consulta la [guía de actualización, copias y modo privado](inversiones/DOCS.md). La aplicación de HAOS abre tu cartera privada. Pulsa **Ver demo** para explorar tres años ficticios. La importación privada está limitada a Home Assistant con Ingress. Antes de usar datos personales, comprueba los permisos y restaura una copia de prueba en una instancia aislada.
 

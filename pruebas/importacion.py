@@ -220,6 +220,70 @@ class Fondos(unittest.TestCase):
         _,bad=self.preview({'mov':self.mov[0]+'\n'+sale})
         self.assertTrue(bad['errors'])
 
+    def test_cierre_conjunto(self):
+        def call(**data):
+            return servidor.funds(self.db,data,private=True)
+        files={k:v.replace('XX0000000010','ZZTEST000012').replace('XX0000000028','ZZTEST000020')
+               for k,v in self.files.items()}
+        files['mov']=files['mov'].replace(';220;INT-DEMO',';219;INT-DEMO',1)
+        request=dict(action='import',revision=0,files=files)
+        preview=call(**request)
+        call(**request,confirm=preview['token'],reviewed=True)
+        servidor.state(self.db,dict(key='review/'+preview['warnings'][0],revision=0,data=1),private=True)
+        balances='fecha;cuenta;saldo_eur;estado\n2024-01-31;Caja;120;Cierre\n2024-02-29;Caja;100;Cierre'
+        request=dict(action='import',revision=1,files=dict(mov=balances))
+        preview=call(**request)
+        self.assertFalse(preview['warnings'])
+        call(**request,confirm=preview['token'],reviewed=True)
+        batch=dict(action='seal',history=True,revision=2)
+        audit=call(**batch)
+        self.assertFalse(any(r['errors'] for r in audit['report']),audit)
+        self.assertTrue(audit['report'][1]['notes'])
+        self.assertEqual(audit['report'][0]['worth'],120000)
+        months=['2024-01','2024-02']
+        with self.assertRaises(ValueError):
+            call(**batch,token=audit['token'],months=months)
+        with self.assertRaises(ValueError):
+            call(**batch,token=audit['token'],months=months+['2099-12'],reviewed=True)
+        servidor.state(self.db,dict(key='personal/2024-01',revision=0,data=[]),private=True)
+        self.assertIsNone(call(**batch,token=audit['token'],months=months,reviewed=True))
+        audit=call(**batch)
+        self.assertEqual(len(audit['report']),2)
+        self.assertEqual(audit['report'][0]['worth'],108000)
+        result=call(**batch,token=audit['token'],months=months,reviewed=True)
+        self.assertEqual(result['sealed'],dict.fromkeys(months,True))
+        self.assertEqual(call(**batch)['report'],[])
+        undo=dict(action='undo',revision=2)
+        result=call(**undo,confirm=call(**undo)['token'],reviewed=True)
+        self.assertFalse(result['sealed']['2024-02'])
+        self.assertTrue(result['sealed']['2024-01'])
+
+    def test_auditoria_hueco_y_descuadres(self):
+        def call(**data):
+            return servidor.funds(self.db,data,private=True)
+        files={k:v.replace('XX0000000010','ZZTEST000012').replace('XX0000000028','ZZTEST000020')
+               for k,v in self.files.items()}
+        files['vl']=files['vl'].replace('2024-01-31','2024-01-15')
+        request=dict(action='import',revision=0,files=files)
+        result=call(**request,confirm=call(**request)['token'],reviewed=True)
+        from fondos import audit_history
+        result['periods'][0]['positions'][0]['units']='9'
+        result['periods'][1]['profit']='0'
+        checks=list(audit_history(result))
+        self.assertIn('Participaciones descuadradas',checks[0][1])
+        self.assertIn('Beneficio mensual descuadrado',checks[1][1])
+        balances=('fecha;cuenta;saldo_eur;estado\n2024-01-31;Caja;120;Cierre\n'
+                  '2024-02-29;Otra;100;Cierre\n2024-03-31;Caja;80;Cierre')
+        request=dict(action='import',revision=1,files=dict(mov=balances))
+        call(**request,confirm=call(**request)['token'],reviewed=True)
+        batch=dict(action='seal',history=True,revision=2)
+        audit=call(**batch)
+        self.assertTrue(audit['report'][0]['notes'])
+        self.assertIn('Hay saldos interpolados',audit['report'][1]['errors'])
+        with self.assertRaises(ValueError):
+            call(**batch,token=audit['token'],months=['2024-01','2024-02'],reviewed=True)
+        self.assertFalse(servidor.funds(self.db,private=True)['sealed'])
+
     def test_revision_importes(self):
         data=self.files['mov'].replace(';220;INT-DEMO',';219;INT-DEMO',1)
         _,result=self.preview({'mov':data,'vl':self.files['vl']})

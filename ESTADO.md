@@ -1,3 +1,11 @@
+# Inversiones · 1.0.0
+
+- Datos e informes permite auditar y cerrar en conjunto los meses anteriores con confirmación explícita. Conserva las revisiones, respeta los saldos manuales y admite saldos importados.
+- Los traspasos revisados dejan de generar avisos repetidos al importar. Las diferencias económicas se mantienen visibles en el histórico.
+- Editar grupos se sitúa junto a Actualizar precios. La distribución parcial muestra porcentajes sobre importes conocidos y se sugiere renta variable para MSCI ACWI.
+- Actualización sobre la instalación existente con copia de seguridad. Sin migración, dependencias ni rutas nuevas.
+- Comprobado en Cloud con datos ficticios. Portabilidad, 16 pruebas de importación y HA simulado con Chromium, actualización y restauración en otra carpeta. Pendiente de prueba en HAOS físico.
+
 # Inversiones · 0.11.0-beta.20
 
 - Importación de saldos históricos con vista previa y reversión. Se omiten estimaciones y saldos provisionales.

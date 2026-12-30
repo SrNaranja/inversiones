@@ -61,7 +61,7 @@ function inferredClass(name){
   const n=name.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
   if(/\b(mixt[oa]|multi[ -]?asset|balanced|convertibles?|allocation|mixed|flexible|inverse|short equity|alternative|hedge fund)\b/.test(n)) return 'pendiente'
   const fixed=/\b(renta fija|fixed income|bonds?|credit (ultra|short|fund|index)|money market|tresor court terme|tresorerie|monetario|floating rate notes)\b/.test(n)
-  const equity=/\b(renta variable|equity|equities|stock|acciones|msci world|s&p ?500|small[ -]cap)\b/.test(n)
+  const equity=/\b(renta variable|equity|equities|stock|acciones|msci (?:world|acwi|all country world)|s&p ?500|small[ -]cap)\b/.test(n)
   return fixed===equity?'pendiente':fixed?'fija':'variable'
 }
 const baseGroups={funds:'Fondos',metal:'Cartera Metal',listed:'Acciones y ETF'}
@@ -248,11 +248,11 @@ function distributionFor(t,groups=null){
   return {parts,total,unknown,complete:!unknown&&(!includeCash||cashPart.amount!=null)&&(filtered||netWorth(t)!=null),cashPart}
 }
 function bookMix(mix=distributionFor(end)){
-  const {parts,total,unknown,complete,cashPart}=mix
+  const {parts,total,complete,cashPart}=mix
   return `<section class="summary-mix"><div class="row"><h2>Distribución${complete?'':' parcial'}</h2><button class="link" onclick="go(6)">Ver detalle →</button></div>
     <div class="summary-donut" style="background:${total?'conic-gradient('+allocationGradient(parts)+')':'#ebe9e8'}">
-      <button onclick="go(6)"><strong>${total&&!unknown?pct(parts[1].weight):'—'}</strong><small>${parts[1].label}</small></button>
-    </div><div>${parts.map((p,i)=>`<button class="allocation row" onclick="go(${p===cashPart?8:6})">${classNameTag(p)}<b>${p.amount==null||!total||(unknown&&i<2)?'—':pct(p.weight)}</b></button>`).join('')}</div>
+      <button onclick="go(6)"><strong>${total?pct(parts[1].weight):'—'}</strong><small>${parts[1].label}</small></button>
+    </div><div>${parts.map(p=>`<button class="allocation row" onclick="go(${p===cashPart?8:6})">${classNameTag(p)}<b>${p.amount==null||!total?'—':pct(p.weight)}</b></button>`).join('')}</div>
     </section>`
 }
 function bookRisk(t,withCash){
@@ -627,7 +627,7 @@ function bookInvestments(){
       <summary><strong>${title} · ${items.length}</strong>${totals(groupStats(items))}</summary>
       ${table(title,headers,items.map(rowFor))}</details>`
   }).join('')
-  return controls+`<button class="link" onclick="editLabels('groups')">Editar grupos</button><h2>${subset?'Total de la selección':'Total inversiones'}</h2>`+totals(stats)+
+  return controls+`${personal?'':groupButton}<h2>${subset?'Total de la selección':'Total inversiones'}</h2>`+totals(stats)+
     (subset?cards([['Beneficio histórico',change(stats.gain),'Incluye ventas y traspasos'],['Aportaciones netas',amount(stats.net),'Incluye flujos por activo'],['TIR personal',signedRate(stats.tir.rate),stats.tir.reason]]):'')+
     kpiGuide()+
     `<label><input type="checkbox" ${showClosed?'checked':''} onchange="showClosed=this.checked;selectedAssets.clear();render()"> Incluir cerrados</label>`+(blocks||'<p>Sin posiciones para este filtro.</p>')+
@@ -884,6 +884,70 @@ function bookChart(){
   plot.onblur=plot.onpointerleave=()=>tip.hidden=true
   plot.onkeydown=e=>{if(['ArrowLeft','ArrowRight'].includes(e.key)) show(idx+(e.key==='ArrowLeft'?-1:1))}
 }
+async function reviewHistory(button){
+  const revision=ledger.revision, dialog=$('dialog')
+  const request=async fields=>{
+    const response=await fetch('api/fondos',{method:'POST',headers:{'Content-Type':'application/json','X-Demo':'1'},
+      body:JSON.stringify({action:'seal',history:true,revision,...fields})})
+    if(!response.ok) throw Error()
+    return response.json()
+  }
+  button.disabled=true
+  try{
+    const {report,token}=await request({})
+    if(!button.isConnected||dialog.open) return
+    const eligible=[]
+    let warnings=0
+    const rows=report.map(r=>{
+      const i=ledger.periods.findIndex(p=>p.month===r.month)
+      const problems=r.errors
+      if(!problems.length&&balancesFor(i)?.some(a=>a.estimated)) problems.push('Hay saldos interpolados')
+      if(!problems.length&&Math.round(netWorth(i)*100)!==r.worth) problems.push('El patrimonio no coincide. Recarga los datos.')
+      const blocked=problems.length>0
+      if(!blocked){
+        eligible.push(r.month)
+        if(r.notes.length) warnings++
+      }
+      const label=blocked?'Bloqueado':r.notes.length?'Con avisos':'Verificado'
+      const balances=r.accounts.map(a=>escapeName(a.name)+' '+money(a.cents/100)).join(' · ')
+      return `<details><summary>${date(i)} · ${label}</summary>
+        <p>${r.revision?'Manual':'Importado'} · ${balances||(!r.revision?'Sin saldo':'Saldo cero')}</p>
+        <p>Inversiones ${amount(ledger.periods[i].closing)} · Patrimonio ${r.worth==null||blocked?'—':money(r.worth/100)}</p>
+        ${[...problems,...r.notes].map(msg=>'<p>'+escapeName(msg)+'</p>').join('')}</details>`
+    }).join('')
+    dialog.innerHTML=`<h2 id="detailTitle">Cerrar histórico</h2>
+      <p>Se revisan todos los meses anteriores sin cierre vigente. El mes en curso queda fuera.</p>
+      <p>Se contrastan referencias, participaciones, precios, traspasos, patrimonio y beneficio. Comprueba que estén todas las cuentas y operaciones.</p>
+      <p><b>${eligible.length-warnings} verificados · ${warnings} con avisos · ${report.length-eligible.length} bloqueados</b></p>
+      ${rows||'<p>No hay meses pendientes.</p>'}
+      ${eligible.length?`<label><input id="verify-history" type="checkbox"> Confirmo los movimientos, precios, saldos y avisos de todos los meses disponibles.</label>`:''}
+      <p role="status"></p><div class="row"><button id="cancel-history">Volver</button>
+      ${eligible.length?`<button class="primary" disabled id="seal-history">Cerrar ${eligible.length} ${eligible.length===1?"mes":"meses"}</button>`:''}</div>`
+    const cancel=$('#cancel-history'),apply=$('#seal-history'),check=$('#verify-history')
+    cancel.onclick=()=>dialog.close()
+    dialog.showModal()
+    if(!apply) return
+    check.onchange=()=>apply.disabled=!check.checked
+    apply.onclick=async()=>{
+      apply.disabled=check.disabled=cancel.disabled=true
+      dialog.oncancel=e=>e.preventDefault()
+      try{
+        const book=await request({reviewed:true,months:eligible,token})
+        setBook(book,current().month)
+        render()
+        dialog.innerHTML=`<h2 id="detailTitle">Cierre completado</h2><p>Meses cerrados · ${eligible.length}. Bloqueados · ${report.length-eligible.length}.</p><button onclick="this.closest('dialog').close()">Aceptar</button>`
+      }catch{
+        dialog.querySelector('[role=status]').textContent='No se pudo verificar el cierre. Recarga y revisa el histórico.'
+      }finally{
+        cancel.disabled=false
+        dialog.oncancel=null
+      }
+    }
+  }catch{
+    if(button.isConnected) button.textContent='Recarga para revisar los cierres'
+  }finally{button.disabled=false}
+}
+
 // Diagnóstico de solo lectura. Comparte las valoraciones y saldos del panel.
 function dataOverview(){
   const p=current(), list=ledger.periods.slice(0,end+1)
@@ -964,7 +1028,7 @@ function dataOverview(){
   return cards([['Inversiones',valued+' de '+monthsDue,'Meses con valoración'],['Patrimonio',withCash+' de '+monthsDue,'Meses valorados con saldo registrado'],
     ['Saldos por revisar',bank.length,'Incluye estimaciones'],['Activos valorados',active.filter(f=>f.value!=null).length+' de '+active.length,date(end)]])+
     `<p class="footnote">Cobertura hasta ${date(end)}. El mes en curso se excluye de los dos recuentos mensuales. Las valoraciones provisionales cuentan si tienen precio. Un guion indica que no había posiciones abiertas.</p>`+
-    table('Cobertura histórica',['Mes',...Object.values(baseGroups),'Cuentas','Inversiones','Patrimonio','Cierre'],coverage.reverse())+
+    table('Cobertura histórica',['Mes',...Object.values(baseGroups),'Cuentas','Inversiones','Patrimonio','Cierre'],coverage.reverse(),personal?'<button class="primary" id="history-close" onclick="reviewHistory(this)">Cerrar histórico</button>':'')+
     table('Antigüedad de precios · '+date(end),['Activo','Fecha','Antigüedad al corte','Fuente'],prices,link(end,1,'Ver inversiones'))+
     (bank.length?`<details class="kpi-guide"><summary>Saldos bancarios por revisar · ${bank.length}</summary>${table('Cuentas',heads,bank)}</details>`:'')+
     (issues.length?table('Incidencias de inversiones · '+issues.length,heads,issues):
@@ -1004,6 +1068,7 @@ function exportBook(format){
 }
 const bookViews=[bookHome,bookInvestments,bookMovements,bookReport,bookWealth,comparison,bookAllocation,bookRiskPage,bookAccounts,bookPlan,bookPerformance,bookCalendar,importPage]
 
+const groupButton=`<button onclick="editLabels('groups')">Editar grupos</button>`
 function valuationControls(){
   const p=current()
   if(!p.live&&!p.history) return ''
@@ -1011,7 +1076,7 @@ function valuationControls(){
     p.sealed?'Fotografía guardada · '+quoteDates(p):'Histórico · '+quoteDates(p)
   const action=p.live?(p.funds.some(f=>!f.closed&&f.asset!=='METAL')?'<button onclick="reviewValuation(true)">Actualizar precios</button>':'<small>Actualiza Metal por CSV</small>'):
     p.sealed?'':'<button onclick="reviewValuation(false)">Cerrar mes</button>'
-  return `<div class="valuation"><span>${note}</span>${action}</div>`
+  return `<div class="valuation"><span>${note}</span><div class="row">${page===1?groupButton:''}${action}</div></div>`
 }
 
 let proposedPrices=''

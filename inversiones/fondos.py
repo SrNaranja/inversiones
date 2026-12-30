@@ -480,6 +480,72 @@ def _evaluate(moves,prices, *, as_of=None, current_quotes=None):
     return periods,errors,warnings
 
 
+def audit_history(book):
+    """Contrasta las valoraciones guardadas con las operaciones normalizadas."""
+    moves,_=portfolio_rows(dict(book['records'],extra=book['extra']))
+    groups=defaultdict(list)
+    for row in moves:
+        groups[row['fecha_operacion'][:7]].append(row)
+    held=defaultdict(D)
+    seen=set()
+    capital=previous=D(0)
+    for entry,panel in zip(book['periods'],book['panel']):
+        p={**entry,**panel}
+        month=p['month']
+        errors,notes=[],[]
+        added=removed=D(0)
+        executions=set()
+        for r in groups[month]:
+            key=key_for('mov',r)
+            if key in seen:
+                errors.append('Referencia de operación repetida')
+            seen.add(key)
+            execution=tuple(r[k] for k in ('fecha_operacion','cartera','tipo','isin','participaciones','neto'))
+            if execution in executions:
+                notes.append('Posible repetición con otra referencia · '+r['fecha_operacion']+' · '+r['isin'])
+            executions.add(execution)
+            sign=SIGNS[r['tipo']]
+            if sign:
+                held[r['cartera'],r['isin']]+=sign*D(r['participaciones'])
+            if r['traspaso_id'] and not r['traspaso_id'].startswith('EXT-'):
+                continue
+            if sign>0 or r['tipo']=='COMISION':
+                added+=D(r['neto'])
+            else:
+                removed+=D(r['neto'])
+        capital+=added-removed
+        if (euros(added),euros(removed),euros(capital))!=(p['inflow'],p['outflow'],p['capital']):
+            errors.append('Aportaciones o traspasos descuadrados')
+        actual={(x['portfolio'],x['isin']):D(x['units']) for x in p['positions']}
+        if actual!={k:v for k,v in held.items() if v} or len(actual)!=len(p['positions']):
+            errors.append('Participaciones descuadradas')
+        for msg in entry['issues']:
+            (notes if msg.startswith('Importes distintos') else errors).append(msg)
+        market=D(0)
+        for x in p['positions']:
+            if not x['price'] or not x['date'] or x['date'][:7]!=month:
+                errors.append('Falta precio del mes para '+x['name'])
+                continue
+            if x['age']>7:
+                notes.append(x['name']+' · precio de hace '+str(x['age'])+' días al cierre')
+            value=D(x['units'])*D(x['price'])
+            market+=value
+            if euros(value)!=x['value']:
+                errors.append('Valoración descuadrada de '+x['name'])
+        close=p['closing']
+        if close is None or p['missing']:
+            errors.append('Valoración incompleta')
+        else:
+            if euros(market)!=p['market'] or euros(market+D(p['transit']))!=close:
+                errors.append('Revisa el valor de mercado y el efectivo en tránsito')
+            if previous is None or p['profit'] is None:
+                errors.append('Falta el saldo inicial para comprobar el beneficio')
+            elif p['opening']!=euros(previous) or abs(D(close)-previous-added+removed-D(p['profit']))>CENT:
+                errors.append('Beneficio mensual descuadrado')
+        previous=D(close) if close is not None else None
+        yield month,errors,notes
+
+
 def panel_history(periods, movements, prices, *, today=None):
     """Deriva el detalle por ISIN de los cierres guardados sin reescribirlos.
 
