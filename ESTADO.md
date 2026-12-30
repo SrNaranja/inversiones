@@ -1,3 +1,10 @@
+# Inversiones · 1.0.1
+
+- Conciliación reversible de diferencias entre traspasos internos desde Movimientos. Se mantienen los justificantes originales, las revisiones y los cierres vigentes.
+- El aviso mensual se limita al mes de entrada. La TWR vuelve a calcularse al conciliar si hay precios suficientes.
+- Actualización sin migración ni reimportación. Las revisiones anteriores requieren aceptación expresa.
+- Pruebas en Cloud con datos ficticios. Portabilidad, 17 pruebas de importación y HA simulado con reapertura, recarga y restauración en otra carpeta. Pendiente de prueba en HAOS físico.
+
 # Inversiones · 1.0.0
 
 - Datos e informes permite auditar y cerrar en conjunto los meses anteriores con confirmación explícita. Conserva las revisiones, respeta los saldos manuales y admite saldos importados.

@@ -284,6 +284,38 @@ class Fondos(unittest.TestCase):
             call(**batch,token=audit['token'],months=['2024-01','2024-02'],reviewed=True)
         self.assertFalse(servidor.funds(self.db,private=True)['sealed'])
 
+    def test_conciliar_y_reabrir(self):
+        def call(**data):
+            return servidor.funds(self.db,data,private=True)
+        files={k:v.replace('XX0000000010','ZZTEST000012').replace('XX0000000028','ZZTEST000020')
+               for k,v in self.files.items()}
+        files['mov']=files['mov'].replace(';220;INT-DEMO',';219;INT-DEMO',1)
+        files['vl']+='\n'.join(['','2024-01-02;ZZTEST000012;100;EUR;VL;Demo',
+            '2024-02-14;ZZTEST000020;55;EUR;VL;Demo','2024-02-14;ZZTEST000012;110;EUR;VL;Demo',
+            '2024-03-31;ZZTEST000020;55;EUR;VL;Demo','2024-03-31;ZZTEST000012;110;EUR;VL;Demo'])
+        request=dict(action='import',revision=0,files=files)
+        result=call(**request,confirm=call(**request)['token'],reviewed=True)
+        self.assertEqual([len(p['issues']) for p in result['periods']],[0,1,0])
+        self.assertIsNone(result['panel'][2]['twr'])
+        t=result['transfers'][0]
+        decision=dict(action='reconcile',revision=1,id=t['id'],decisionRevision=0,accept=True)
+        with self.assertRaises(ValueError):
+            call(**decision)
+        decision['reviewed']=True
+        saved=call(**decision)
+        self.assertIsNone(call(**decision))
+        self.assertEqual(saved['records'],result['records'])
+        self.assertFalse(saved['live']['issues'])
+        self.assertTrue(all(not p['issues'] and p['transit']=='0.00' for p in saved['periods']))
+        self.assertAlmostEqual(float(saved['panel'][1]['twr']),100*(1.1*1238/1210-1))
+        self.assertAlmostEqual(float(saved['panel'][2]['twr']),10)
+        self.assertEqual(servidor.funds(self.db,private=True),saved)
+        preview=call(action='import',revision=1,files=files)
+        self.assertFalse(preview['warnings'])
+        reopened=call(**dict(decision,accept=False,decisionRevision=1))
+        self.assertEqual(reopened['periods'],result['periods'])
+        self.assertEqual(reopened['panel'],result['panel'])
+
     def test_revision_importes(self):
         data=self.files['mov'].replace(';220;INT-DEMO',';219;INT-DEMO',1)
         _,result=self.preview({'mov':data,'vl':self.files['vl']})

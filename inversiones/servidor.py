@@ -169,7 +169,7 @@ def state(path, update=None, *, private=False):
         if update is None:
             result = {}
             for key, body, rev in conn.execute('SELECT key,body,revision FROM settings'):
-                if key.startswith(('snapshot/','quote/')) or key=='private_start' or (private and key.startswith(('accounts/','sample-','class/XX','metal/XX','liquid/','trial-review/','trial-layout'))):
+                if key.startswith(('snapshot/','quote/','reconcile/')) or key=='private_start' or (private and key.startswith(('accounts/','sample-','class/XX','metal/XX','liquid/','trial-review/','trial-layout'))):
                     continue
                 data=json.loads(body)
                 if not valid(key,data,private):
@@ -393,7 +393,8 @@ def seal_history(conn,book,data):
 
 def dashboard(conn,book):
     quotes=[json.loads(r[0]) for r in conn.execute("SELECT body FROM settings WHERE key LIKE 'quote/%'")]
-    book['live']=current_view(dict(book['records'],extra=book['extra']),quotes,date.today())
+    book['live']=current_view(dict(book['records'],extra=book['extra']),quotes,date.today(),
+                              decisions=importador.transfer_decisions(conn))
     book['sealed']={}
     imported=imported_accounts(book)
     for key,body in conn.execute("SELECT key,body FROM settings WHERE key LIKE 'snapshot/%'"):
@@ -449,14 +450,24 @@ def funds(path, data=None, *, private=False):
         with ThreadPoolExecutor(max_workers=4) as pool:
             received=list(pool.map(fetch_quote,targets))
     with contextlib.closing(open_existing(path)) as conn, conn:
-        write=isinstance(data,dict) and ('confirm' in data or action in ('quotes','seal'))
+        write=isinstance(data,dict) and ('confirm' in data or action in ('quotes','seal','reconcile'))
         conn.execute('BEGIN IMMEDIATE' if write else 'BEGIN')
         if conn.execute('PRAGMA user_version').fetchone()[0]!=VERSION:
             raise ValueError()
-        if private and action in ('quotes','seal'):
+        if private and action in ('quotes','seal','reconcile'):
             book=importador.process(conn,private=True)
             if data['revision']!=book['revision']:
                 return None
+            if action=='reconcile':
+                transfer=next((x for x in book['transfers'] if x['id']==data.get('id')),None)
+                if not transfer or transfer['revision']!=data.get('decisionRevision'):
+                    return None
+                accept=data.get('accept')
+                if (type(accept) is not bool or accept==bool(transfer['accepted'])
+                        or data.get('reviewed') is not True or transfer['month']>date.today().isoformat()[:7]):
+                    raise ValueError()
+                remember(conn,'reconcile/'+transfer['id'],date.today().isoformat() if accept else 0)
+                return dashboard(conn,importador.process(conn,private=True))
             if action=='seal':
                 dashboard(conn,book)
                 if data.get('history') is True:

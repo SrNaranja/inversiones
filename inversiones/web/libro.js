@@ -132,7 +132,7 @@ function setBook(book,preferred){
   selectedAssets.clear()
   foldedGroups.clear()
   setupGroups()
-  ledger={periods,ops,quotes,balances,reports,revision:book.revision,sample:book.sample}
+  ledger={periods,ops,quotes,balances,reports,transfers:book.transfers||[],revision:book.revision,sample:book.sample}
   document.body.dataset.book='csv'
   const idx=periods.findIndex(p=>p.month===(preferred||before))
   const valued=periods.findLastIndex(p=>p.closing!=null&&!p.oldest)
@@ -680,13 +680,52 @@ let allMovements=true,moveOrder='fecha_operacion',moveDirection=-1
 const reviewKey=msg=>(personal?'review/':'trial-review/')+msg
 const reviewDate=msg=>store[reviewKey(msg)]?.data
 const pendingTransfers=p=>p.issues.some(msg=>!reviewDate(msg))
-async function markTransfer(i,button){
-  const msg=current().issues[i]
+async function markTransfer(i,button,paired=false){
+  const msg=paired?ledger.transfers[i].message:current().issues[i]
   button.disabled=true
   if(await persistDemo(reviewKey(msg),reviewDate(msg)?0:Date.now())) render()
   else button.disabled=false
 }
+async function reconcileTransfer(i,button){
+  const transfer=ledger.transfers[i],accept=!transfer.accepted
+  const prompt=accept?'Se conservarán los dos importes. La diferencia se reflejará en el resultado, sin crear una aportación ni retirar efectivo. ¿Aceptar y conciliar?':'¿Reabrir la diferencia y volver a revisar el cierre afectado?'
+  if(!confirm(transfer.message.replace('pendiente ','')+'\n\n'+prompt)) return
+  const month=current().month
+  button.disabled=true
+  try{
+    const payload={action:'reconcile',revision:ledger.revision,id:transfer.id,decisionRevision:transfer.revision,accept,reviewed:true}
+    const res=await fetch('api/fondos',{method:'POST',headers:{'Content-Type':'application/json','X-Demo':'1'},body:JSON.stringify(payload)})
+    if(!res.ok) throw Error()
+    const book=await res.json()
+    if(!button.isConnected||current().month!==month) return
+    setBook(book,month)
+    render()
+  }catch{
+    button.disabled=false
+    button.closest('section').querySelector('[role=alert]').textContent='Recarga para comprobar el estado del traspaso.'
+  }
+}
 function transferReview(p){
+  if(personal&&ledger.transfers.length){
+    const pending=[],accepted=[]
+    ledger.transfers.forEach((t,i)=>{
+      if(p.live?t.month>p.month:t.month!==p.month) return
+      const title=escapeName(t.portfolio+' · '+t.source+' → '+t.target)
+      const msg=t.accepted?t.message.replace('Diferencia pendiente','Diferencia aceptada'):t.message
+      const action=t.accepted?'Reabrir conciliación':'Aceptar diferencia y conciliar'
+      const stamp=t.accepted?'Conciliado el '+localDay(t.accepted):reviewDate(t.message)?'Revisada · Pendiente de conciliación':''
+      const review=t.accepted?'':`<button onclick="markTransfer(${i},this,true)">${reviewDate(t.message)?'Reabrir revisión':'Marcar como revisada'}</button>`
+      const line=`<div class="footnote"><b>${title}</b><p>${escapeName(msg)}</p>${stamp}
+        ${review}<button onclick="reconcileTransfer(${i},this)">${action}</button></div>`
+      if(t.accepted) accepted.push(line)
+      else pending.push(line)
+    })
+    for(const msg of p.issues) if(!msg.startsWith('Importes distintos')) pending.push('<p>'+escapeName(msg)+'</p>')
+    if(!pending.length&&!accepted.length) return ''
+    return `<section><h2>Revisión de traspasos</h2>${pending.join('')}
+      ${accepted.length?`<details><summary>Traspasos conciliados (${accepted.length})</summary>${accepted.join('')}</details>`:''}
+      <p role="alert"></p></section>`
+  }
   if(!p.issues.length) return ''
   return '<section><h2>Revisión de traspasos</h2><p class="footnote">La revisión conserva ambos importes. La diferencia sigue sin justificar y puede afectar al resultado.</p>'+
     p.issues.map((msg,i)=>{

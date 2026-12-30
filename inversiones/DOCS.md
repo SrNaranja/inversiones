@@ -1,4 +1,4 @@
-# Inversiones · 1.0.0 para HAOS
+# Inversiones · 1.0.1 para HAOS
 
 La aplicación abre la cartera privada del usuario autorizado. **Ver demo** carga tres años de datos ficticios en memoria.
 
@@ -28,6 +28,14 @@ El respaldo local permanece dentro de los datos de la aplicación. Conserva adem
 
 Instala Inversiones desde la tienda de aplicaciones con el repositorio https://github.com/SrNaranja/inversiones. En Configuración indica en `usuario_id` el identificador de usuario de Home Assistant (32 caracteres hexadecimales en minúscula). Guarda e inicia. La base se crea vacía automáticamente solo en una instalación nueva.
 
+## Conciliar traspasos internos
+
+En **Movimientos → Actual**, revisa el origen, el destino, las fechas y los importes de cada traspaso. **Marcar como revisada** conserva la diferencia pendiente. Para asumirla, pulsa **Aceptar diferencia y conciliar** y confirma cada caso por separado. La aplicación conserva los importes originales y la fecha de aceptación. Si cambia alguna de las operaciones, la aceptación anterior deja de aplicarse.
+
+El importe enviado queda en tránsito hasta la entrada. Entonces se cancela por completo y la diferencia queda reflejada en el resultado de la cartera, sin generar aportaciones ni retiradas externas. El aviso corresponde al mes de entrada. La TWR acumulada que incluya ese mes requiere conciliación y precios suficientes en las fechas de los flujos.
+
+Los cierres vigentes se conservan. Puedes deshacer la decisión desde **Movimientos → Traspasos conciliados → Reabrir conciliación**. Los traspasos sin pareja requieren completar las operaciones.
+
 ## Cerrar el histórico
 
 En **Datos e informes → Estado de los datos → Cerrar histórico**, revisa todos los meses anteriores sin cierre vigente, independientemente del periodo seleccionado. La consulta no guarda cambios. Despliega cada mes para ver los saldos, los importes y los motivos. Comprueba con tus extractos que estén todas las operaciones y cuentas.
@@ -48,7 +56,7 @@ La consulta solo cambia Actual. Revisa que el ticker y el mercado del CSV corres
 
 **Cerrar mes** está disponible en Resumen para meses anteriores con histórico. Elige el mes después de importar sus movimientos. Revisa los precios de cada posición. Si faltan, **Buscar precios del mes** consulta Finect y comprueba también los precios conservados de ese mes. Si encuentra candidatos, abre la revisión del lote. Un candidato puede ser de mitad de mes. Verifica que sea el último VL publicado para ese mes antes de importarlo. Si falta o es anterior, usa **Importar CSV → Opciones avanzadas → Precios**. Una ficha actual no garantiza acceso a precios pasados.
 
-Introduce los saldos del mes en **Patrimonio → Cuentas** o confirma explícitamente un saldo cero. Vuelve a **Resumen → Cerrar mes**, revisa la información y confirma. Si existen diferencias entre las ramas de un traspaso, el cierre queda identificado con avisos y los resultados siguen siendo provisionales. Un traspaso sin pareja impide el cierre. Los cambios posteriores que modifiquen el cierre o sus saldos requieren volver a revisarlo. Las versiones anteriores se conservan en SQLite.
+Introduce los saldos del mes en **Patrimonio → Cuentas** o confirma explícitamente un saldo cero. Vuelve a **Resumen → Cerrar mes**, revisa la información y confirma. Si quedan diferencias sin conciliar entre las ramas de un traspaso, el cierre queda identificado con avisos y los resultados siguen siendo provisionales. Un traspaso sin pareja impide el cierre. Los cambios posteriores que modifiquen el cierre o sus saldos requieren volver a revisarlo. Las versiones anteriores se conservan en SQLite.
 
 ## Importar
 

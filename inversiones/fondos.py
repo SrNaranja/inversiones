@@ -1,6 +1,8 @@
 """Fondos en EUR. Funciones puras, sin acceso a SQLite ni a la red."""
 import csv
 import calendar
+import hashlib
+import json
 import re
 from collections import defaultdict
 from datetime import date, datetime
@@ -333,13 +335,13 @@ def month_range(start, stop):
         y,m=(y+1,1) if m==12 else (y,m+1)
 
 
-def evaluate(moves, prices):
+def evaluate(moves, prices, *, decisions=None, transfers=None):
     with localcontext() as ctx:
         ctx.prec=60
-        return _evaluate(moves,prices)
+        return _evaluate(moves,prices,decisions=decisions,transfers=transfers)
 
 
-def _evaluate(moves,prices, *, as_of=None, current_quotes=None):
+def _evaluate(moves,prices, *, as_of=None, current_quotes=None, decisions=None, transfers=None):
     """Cierres por ejecución. Un traspaso entre meses conserva el efectivo en tránsito."""
     if not moves:
         return [],[],[]
@@ -368,6 +370,7 @@ def _evaluate(moves,prices, *, as_of=None, current_quotes=None):
     # entrada. La discrepancia no crea efectivo residual ni un flujo externo.
     paired={}
     unresolved={}
+    differences={}
     for key,rows in legs.items():
         out=[r for r in rows if r['tipo']=='TRASPASO_SALIDA']
         inc=[r for r in rows if r['tipo']=='TRASPASO_ENTRADA']
@@ -386,7 +389,20 @@ def _evaluate(moves,prices, *, as_of=None, current_quotes=None):
                              f"Salida {out[0]['fecha_operacion']} de {money(sent)} · "
                              f"Entrada {inc[0]['fecha_operacion']} de {money(received)} · "
                      f"Diferencia pendiente {money(delta)}")
-            if as_of is not None:
+            if decisions is not None:
+                # Ambas ramas completas identifican la decisión, incluso tras una reimportación.
+                identity=json.dumps([out[0],inc[0]],sort_keys=True).encode()
+                code=hashlib.sha256(identity).hexdigest()
+                stamp,revision=decisions.get(code,(0,0))
+                paired[key]=sent
+                if transfers is not None:
+                    transfers.append(dict(id=code,message=message,portfolio=key[0],
+                        source=out[0]['fondo'],target=inc[0]['fondo'],accepted=stamp,
+                        revision=revision,month=inc[0]['fecha_operacion'][:7]))
+                if not stamp:
+                    differences[key]=message
+                    warnings.append(message)
+            elif as_of is not None:
                 paired[key]=sent
                 warnings.append(message)
             else:
@@ -408,6 +424,7 @@ def _evaluate(moves,prices, *, as_of=None, current_quotes=None):
     for month in months:
         y,m=map(int,month.split('-'))
         month_end=date(y,m,calendar.monthrange(y,m)[1])
+        local_issues=set()
         added=removed=D(0)
         for row in sorted(by_month[month],key=lambda r:(r['fecha_operacion'],-SIGNS[r['tipo']])):
             typ=row['tipo']
@@ -428,6 +445,8 @@ def _evaluate(moves,prices, *, as_of=None, current_quotes=None):
                     issues.add(unresolved[key])
                 else:
                     transit-=sign*paired.get(key,amount)
+                    if key in differences and sign>0:
+                        local_issues.add(differences[key])
             elif typ in ('COMPRA','TRASPASO_ENTRADA','COMISION'):
                 added+=amount
             else:
@@ -474,6 +493,9 @@ def _evaluate(moves,prices, *, as_of=None, current_quotes=None):
             issues=sorted(issues),opening=euros(previous),inflow=euros(added),outflow=euros(removed),
             transit=euros(transit),partial=euros(partial),closing=euros(final),profit=euros(profit),
             rate=rate,cumulative=euros(None if final is None else final-net_capital)))
+        if local_issues:
+            periods[-1]['issues']=sorted(issues|local_issues)
+            periods[-1]['provisional']=True
         if estimates:
             periods[-1]['oldest']=min(estimates)
         previous=final
@@ -675,6 +697,9 @@ def _time_weighted(panel, periods, movements, prices):
     for row in movements:
         day = row['fecha_operacion']
         calendar_rows[day[:7]][day].append(row)
+    # La entrada cancela exactamente el efectivo enviado, incluso entre meses.
+    sent={(r['cartera'],r['traspaso_id']):D(r['neto']) for r in movements
+          if r['tipo']=='TRASPASO_SALIDA'}
     units = defaultdict(D)
     transit = base = D(0)
     factor = D(1)
@@ -690,7 +715,7 @@ def _time_weighted(panel, periods, movements, prices):
                 if SIGNS[typ]:
                     units[row['isin']] += SIGNS[typ]*D(row['participaciones'])
                 if ref and not ref.startswith('EXT-'):
-                    transit -= SIGNS[typ]*amount
+                    transit -= SIGNS[typ]*sent.get((row['cartera'],ref),amount)
                 elif typ in ('COMPRA','TRASPASO_ENTRADA','COMISION'):
                     incoming += amount
                 else:
@@ -738,7 +763,7 @@ def _time_weighted(panel, periods, movements, prices):
             item['twr'] = None
         item['twrNote'] = reason or 'Desde el inicio · Ámbito local'
 
-def current_view(records, quotes, today):
+def current_view(records, quotes, today, *, decisions=None):
     """Calcula Actual incluso antes de la primera importación del mes."""
     cutoff=today.isoformat()
     moves,prices=portfolio_rows(records)
@@ -746,7 +771,7 @@ def current_view(records, quotes, today):
     prices=[r for r in prices if r['fecha_vl']<=cutoff]
     with localcontext() as ctx:
         ctx.prec=60
-        periods,errors,warnings=_evaluate(moves,prices,as_of=today,current_quotes=quotes)
+        periods,errors,warnings=_evaluate(moves,prices,as_of=today,current_quotes=quotes,decisions=decisions)
         if errors or not periods:
             return None
         p=periods[-1]

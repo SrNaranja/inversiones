@@ -34,7 +34,12 @@ def active_batch(conn,revision):
     return parent if undone else revision
 
 
-def read(conn, revision, cutoff=0):
+def transfer_decisions(conn):
+    return {key.split('/',1)[1]:(json.loads(body),rev) for key,body,rev in
+            conn.execute("SELECT key,body,revision FROM settings WHERE key LIKE 'reconcile/%'")}
+
+
+def read(conn, revision, cutoff=0, *, private=False):
     book = load(conn, revision)
     history = [dict(id=i, created=t, undo=u, months=json.loads(m)) for i,t,u,m in
                conn.execute('SELECT id, created, undone, changed FROM fund_batches WHERE id>? ORDER BY id DESC',(cutoff,))]
@@ -42,7 +47,15 @@ def read(conn, revision, cutoff=0):
     for month, batch, data in conn.execute('SELECT month,batch,body FROM fund_closings WHERE batch>? ORDER BY batch DESC',(cutoff,)):
         versions.setdefault(month, []).append({'batch': batch, 'period': json.loads(data)})
     moves,prices=portfolio_rows(book)
-    return dict(revision=revision, examples=examples(), active=active_batch(conn,revision), history=history, versions=versions,
+    transfers=[]
+    if private and any(p['issues'] for p in book['periods']):
+        # Derivar la vista vigente sin alterar los lotes ni sus versiones históricas.
+        book['periods'],errors,_=evaluate(moves,prices,decisions=transfer_decisions(conn),transfers=transfers)
+        if errors:
+            raise ValueError()
+        for period in book['periods']:
+            versions[period['month']][0]['period']=period
+    return dict(revision=revision, transfers=transfers, examples=examples(), active=active_batch(conn,revision), history=history, versions=versions,
                 sample=book.get('sample'), panel=panel_history(book['periods'],moves,prices),
                 extra=book.get('extra',[]),records={k:book[k] for k in HEADERS}, **summary(book))
 
@@ -174,7 +187,7 @@ def process(conn, data=None, *, private=False):
         start=conn.execute("SELECT body FROM settings WHERE key='private_start'").fetchone()
         cutoff=int(start[0]) if start else revision
     if data is None:
-        return read(conn, revision, cutoff)
+        return read(conn, revision, cutoff,private=private)
     if not isinstance(data,dict) or type(data.get('revision')) is not int:
         raise ValueError()
     if data['revision']!=revision:
@@ -208,7 +221,9 @@ def process(conn, data=None, *, private=False):
     after = {p['month']:p for p in periods}
     changed = sorted(k for k in before.keys() | after.keys() if before.get(k)!=after.get(k))
     can_save = not errors and bool(undone or any(x['status']!='duplicate' for x in changes))
-    if private and warnings:
+    shown=periods
+    if private and warnings and not errors:
+        shown,_,warnings=evaluate(moves,prices,decisions=transfer_decisions(conn))
         reviewed={key[7:] for key,body in conn.execute("SELECT key,body FROM settings WHERE key LIKE 'review/%'") if json.loads(body)}
         warnings=[msg for msg in warnings if msg not in reviewed]
     review = bool(undone or warnings or any(x['status']=='correction' or
@@ -217,6 +232,7 @@ def process(conn, data=None, *, private=False):
     result = dict(revision=revision,token=token,changes=changes,errors=errors,warnings=warnings,
                   changed=changed,canSave=can_save,review=review,undo=undone,**summary(book))
     if 'confirm' not in data:
+        result['periods']=shown
         return result
     if not can_save or data['confirm']!=token or (review and data.get('reviewed') is not True):
         raise ValueError()
@@ -225,7 +241,7 @@ def process(conn, data=None, *, private=False):
     save_closings(conn,batch,changed,after)
     if private:
         conn.execute("INSERT OR IGNORE INTO settings VALUES('private_start',?,1)",(str(cutoff),))
-    return read(conn,batch,cutoff)
+    return read(conn,batch,cutoff,private=private)
 
 
 def save_closings(conn,batch,changed,after):
