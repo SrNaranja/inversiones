@@ -10,11 +10,19 @@ La antigüedad de cada precio se mide hasta el final del mes elegido o hasta la 
 
 **Importar** reúne el CSV mensual, el histórico, precios y saldos. También se abre desde **Importar CSV** en la cabecera. **Informes** conserva la copia y las descargas del mes seleccionado. Consulta el histórico y revisa traspasos en **Movimientos**.
 
+## Periodo y gráficos
+
+El periodo de Resumen, Inversiones, Rentabilidad y Patrimonio general se recuerda en el mismo navegador si permite almacenamiento local. El selector superior fija la fecha de consulta de los saldos y posiciones. Las gráficas y los indicadores de periodo utilizan el intervalo elegido hasta esa fecha. El detalle de un activo permite explorar otro periodo temporalmente.
+
+En Resumen la comparación usa el mes de consulta y el inmediatamente anterior. El cambio del beneficio compara ambos resultados mensuales. Sin una base positiva se muestra únicamente la diferencia en euros. Las aportaciones netas y el resultado explican el cambio de valor de las inversiones.
+
+En Inversiones combina grupo, tipo y activos marcados. El gráfico compara el coste de las posiciones abiertas con su valor de mercado en cada fecha. La rentabilidad enlaza las tasas mensuales de la cartera. Para una selección divide el resultado conjunto de cada mes entre la valoración inicial más las entradas de los activos seleccionados, incluidos traspasos de entrada. Es una aproximación. Los meses sin posición antes de la primera compra quedan en blanco. La línea gris discontinua identifica la serie de comparación y el tramo final punteado indica el mes en curso.
+
 ## Grupos de inversiones
 
 En **Inversiones**, pulsa la cabecera de cada grupo para plegar su tabla. La rentabilidad de cada grupo divide su plusvalía latente entre el coste de sus posiciones abiertas. Si falta una valoración, el resultado del grupo queda pendiente. Puedes marcar posiciones de varios grupos para ver sus indicadores conjuntos.
 
-En **Patrimonio → Distribución**, combina Fondos, Cartera Metal, Acciones y ETF y Ahorros líquidos. Mantén al menos un grupo activo. El efectivo en tránsito solo aparece con los cuatro grupos activos. Los filtros no afectan al Resumen ni al riesgo. Revisa las sugerencias de Oro y Criptoactivos por nombre. La clase que guardes por ISIN tiene prioridad.
+En **Patrimonio → Distribución**, combina los grupos con posiciones abiertas y los ahorros líquidos. El nombre inicial de las carteras gestionadas es «Carteras gestionadas». Se respetan los nombres guardados. Mantén al menos un grupo activo. El efectivo en tránsito solo aparece con los cuatro grupos activos. Los filtros no afectan al Resumen ni al riesgo. Revisa las sugerencias de Oro y Criptoactivos por nombre. La clase que guardes por ISIN tiene prioridad.
 
 **Riesgo patrimonial** simula pérdidas simultáneas del 5 % en renta fija, 25 % en renta variable, 15 % en oro y 50 % en criptoactivos. Las cuentas conservan su saldo. Se muestra cuánto quedaría con y sin cuentas. La nota sube un nivel al superar cada umbral de pérdida del 5 %, 10 %, 15 % y 20 %. La desviación de los objetivos de tres clases sigue pendiente cuando hay oro o criptoactivos.
 
@@ -38,13 +46,13 @@ Los cierres vigentes se conservan. Puedes deshacer la decisión desde **Movimien
 
 ## Cerrar el histórico
 
-En **Datos e informes → Estado de los datos → Cerrar histórico**, revisa todos los meses anteriores sin cierre vigente, independientemente del periodo seleccionado. La consulta no guarda cambios. Despliega cada mes para ver los saldos, los importes y los motivos. Comprueba con tus extractos que estén todas las operaciones y cuentas.
+En **Datos e informes → Estado de los datos → Cerrar histórico**, revisa todos los meses anteriores sin cierre vigente, independientemente del periodo seleccionado. Si solo queda un mes, el botón indica **Cerrar mes**. La consulta no guarda cambios. Despliega cada mes para ver los saldos, los importes y los motivos. Comprueba con tus extractos que estén todas las operaciones y cuentas.
 
 - **Verificado** indica que cuadran las participaciones, los flujos externos, la valoración con efectivo en tránsito, el patrimonio y el beneficio mensual.
 - **Con avisos** permite confirmar tras revisar, por ejemplo, ejecuciones similares con distinta referencia, diferencias entre importes de traspasos o precios de más de siete días al cierre. Un traspaso con diferencia puede mantener los indicadores provisionales.
 - **Bloqueado** requiere corregir los datos. Revisa las referencias duplicadas, los precios ausentes, los traspasos sin pareja, los descuadres y los saldos ausentes o interpolados. Si la cuenta está a cero, confírmalo en Cuentas.
 
-La casilla y el botón final confirman juntos los meses verificados y los que tienen avisos. Los saldos manuales prevalecen para todo el mes. Cuando solo hay saldos importados se aceptan directamente y conservan el vínculo con el lote. El mes en curso y los cierres vigentes quedan fuera. Si cambian los datos durante la revisión, recarga y vuelve a comprobarlos.
+La casilla y el botón final confirman juntos los meses verificados y los que tienen avisos. El cierre aplica la selección de saldos de cada mes. Cuando solo hay saldos importados se aceptan directamente y conservan el vínculo con el lote. El mes en curso y los cierres vigentes quedan fuera. Si cambian los datos durante la revisión, recarga y vuelve a comprobarlos.
 
 ## Actual y cierres mensuales
 
@@ -66,7 +74,7 @@ La aplicación valida el formato y el dígito de control del ISIN. Contrasta los
 
 En Inversiones filtra por tipo o marca varias filas. La selección muestra resultados desde la entrada de cada activo hasta la valoración elegida. Incluye cerrados para sumar también valores vendidos. Los traspasos se cuentan como flujos de cada activo. Para Metal registra únicamente aportaciones y retiradas externas y el valor total publicado. La ficha distingue lo transferido de lo invertido según el informe.
 
-En Cuentas se interpolan linealmente los meses sin saldo entre dos datos reales con el mismo nombre y tipo. Un mes editado manualmente tiene prioridad sobre el CSV. Un saldo estimado no se guarda como real. Revisa y guarda los saldos reales del mes en Cuentas antes de cerrar. Los saldos no intervienen en la TIR.
+En Cuentas se interpolan linealmente los meses sin saldo entre dos datos reales con el mismo nombre y tipo. Una nueva edición manual vuelve a tener prioridad sobre el CSV. Un saldo estimado no se guarda como real. Revisa y guarda los saldos reales del mes en Cuentas antes de cerrar. Los saldos no intervienen en la TIR.
 
  Los índices de comparación siguen simulados. Sin precios de cierre pueden quedar valoraciones pendientes. Evita datos del titular o números de cuenta. Protege los CSV, informes y copias.
 
@@ -101,4 +109,4 @@ En **Inversiones → Editar grupos** puedes renombrar grupos, crear uno y asigna
 
 En **Patrimonio → Distribución → Editar categorías** puedes renombrar las categorías o añadir una. Usa **Repartir %** para un activo mixto. La suma debe ser 100 %. Para quitar el reparto basta elegir una categoría en el selector. Los cambios se aplican a todo el histórico. El riesgo se pondera con las caídas de las clases originales. Queda pendiente cuando hay importes en categorías nuevas sin escenario definido.
 
-En la cartera privada usa **Datos e informes → Importar CSV** con el archivo de saldos descrito en Instrucciones comunes. Revisa las fechas e importes antes de confirmar. Los meses editados manualmente mantienen su selección de cuentas completa y los saldos importados se conservan como referencia. El gráfico requiere meses con valoración de inversiones. Si solo aportas una cuenta, faltarán las demás en el total. La interpolación solo cubre huecos entre dos saldos conocidos del mismo nombre y tipo.
+En la cartera privada usa **Datos e informes → Importar CSV** con el archivo de saldos descrito en Instrucciones comunes. Revisa las fechas e importes antes de confirmar. Si los saldos difieren, revisa las dos listas completas del mes. Elige **Mantener manuales** (por defecto) o **Usar importados**. La elección se guarda con el lote y se puede revertir junto con él. Comprueba los alias, los tipos y los importes de cada cuenta. Si coinciden, no hay aviso. El gráfico requiere meses con valoración de inversiones. Si solo aportas una cuenta, faltarán las demás en el total. La interpolación solo cubre huecos entre dos saldos conocidos del mismo nombre y tipo.

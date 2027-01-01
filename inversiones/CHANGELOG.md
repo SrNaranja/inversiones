@@ -1,5 +1,9 @@
 # 1.0.1
 
+- Periodo compartido entre Resumen, Inversiones, Rentabilidad y Patrimonio, guardado en el navegador.
+- Gráficas de capital invertido, valor de mercado y rentabilidad enlazada por grupo, tipo y selección de activos. Comparativa mensual en Resumen.
+- Elección reversible de saldos manuales o importados por mes. Vista previa del resultado y patrimonio antes del cierre.
+- Grupos vacíos ocultos en la distribución, nombres genéricos para carteras gestionadas y conservación de las etiquetas personalizadas.
 - Conciliación reversible de diferencias entre traspasos internos desde Movimientos. Se mantienen los justificantes originales, las revisiones y los cierres vigentes.
 - El aviso mensual se limita al mes de entrada. La TWR vuelve a calcularse al conciliar si hay precios suficientes.
 - Actualización sin migración ni reimportación. Las revisiones anteriores requieren aceptación expresa.

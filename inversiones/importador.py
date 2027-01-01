@@ -1,4 +1,5 @@
 """Libro de demostración. Cada lote confirmado conserva una instantánea inmutable."""
+from decimal import Decimal
 import csv
 import io
 from datetime import date, timedelta
@@ -55,7 +56,7 @@ def read(conn, revision, cutoff=0, *, private=False):
             raise ValueError()
         for period in book['periods']:
             versions[period['month']][0]['period']=period
-    return dict(revision=revision, transfers=transfers, examples=examples(), active=active_batch(conn,revision), history=history, versions=versions,
+    return dict(revision=revision, csvPriority=book.get('csvPriority',{}), transfers=transfers, examples=examples(), active=active_batch(conn,revision), history=history, versions=versions,
                 sample=book.get('sample'), panel=panel_history(book['periods'],moves,prices),
                 extra=book.get('extra',[]),records={k:book[k] for k in HEADERS}, **summary(book))
 
@@ -180,6 +181,40 @@ def apply_rows(book, data, batch, private=False):
     return changes
 
 
+def imported_accounts(book):
+    balances={}
+    for item in book.get('extra',[]):
+        r=item['row']
+        if r['tipo']=='SALDO':
+            rows=balances.setdefault(r['fecha_operacion'][:7],[])
+            rows.append(dict(id=8000000000000+len(rows),name=r['fondo'],type=r['cartera'],
+                             cents=int(Decimal(r['precio'])*100)))
+    return balances
+
+
+def same_accounts(left,right):
+    def signature(rows):
+        return sorted((a['type'],a['name'].strip().casefold(),a['cents']) for a in rows)
+    return signature(left)==signature(right)
+
+
+def balance_conflicts(conn,book,changes):
+    months={x['row']['fecha_operacion'][:7] for x in changes
+            if x['status']!='error' and (x.get('row') or {}).get('tipo')=='SALDO'}
+    if not months:
+        return {}
+    imported=imported_accounts(book)
+    conflicts={}
+    for month in sorted(months):
+        record=conn.execute('SELECT body,revision FROM settings WHERE key=?',('personal/'+month,)).fetchone()
+        if not record or book.get('csvPriority',{}).get(month)==record[1]:
+            continue
+        manual=json.loads(record[0])
+        if not same_accounts(manual,imported[month]):
+            conflicts[month]=dict(manual=manual,csv=imported[month],revision=record[1])
+    return conflicts
+
+
 def process(conn, data=None, *, private=False):
     revision = conn.execute('SELECT coalesce(max(id),0) FROM fund_batches').fetchone()[0]
     cutoff=0
@@ -220,7 +255,11 @@ def process(conn, data=None, *, private=False):
     book['periods'] = periods
     after = {p['month']:p for p in periods}
     changed = sorted(k for k in before.keys() | after.keys() if before.get(k)!=after.get(k))
-    can_save = not errors and bool(undone or any(x['status']!='duplicate' for x in changes))
+    conflicts=balance_conflicts(conn,book,changes) if private and not errors else {}
+    selected=data.get('useCSV',[])
+    if not isinstance(selected,list) or any(not isinstance(m,str) or m not in conflicts for m in selected):
+        raise ValueError()
+    can_save = not errors and bool(conflicts or undone or any(x['status']!='duplicate' for x in changes))
     shown=periods
     if private and warnings and not errors:
         shown,_,warnings=evaluate(moves,prices,decisions=transfer_decisions(conn))
@@ -228,14 +267,18 @@ def process(conn, data=None, *, private=False):
         warnings=[msg for msg in warnings if msg not in reviewed]
     review = bool(undone or warnings or any(x['status']=='correction' or
                   (x['status']=='new' and x['notes']) for x in changes))
-    token = hashlib.sha256(json.dumps([revision,undone,book,changes],sort_keys=True).encode()).hexdigest()
-    result = dict(revision=revision,token=token,changes=changes,errors=errors,warnings=warnings,
+    token = hashlib.sha256(json.dumps([revision,undone,book,changes,conflicts],sort_keys=True).encode()).hexdigest()
+    result = dict(revision=revision,token=token,conflicts=conflicts,changes=changes,errors=errors,warnings=warnings,
                   changed=changed,canSave=can_save,review=review,undo=undone,**summary(book))
     if 'confirm' not in data:
         result['periods']=shown
         return result
     if not can_save or data['confirm']!=token or (review and data.get('reviewed') is not True):
         raise ValueError()
+    for month in selected:
+        book.setdefault('csvPriority',{})[month]=conflicts[month]['revision']
+    if conflicts and not selected and all(x['status']=='duplicate' for x in changes):
+        return read(conn,revision,cutoff,private=private)
     conn.execute('INSERT INTO fund_batches(id,parent,undone,body,changed) VALUES(?,?,?,?,?)',
                  (batch,parent or None,undone,json.dumps(book),json.dumps(changed)))
     save_closings(conn,batch,changed,after)

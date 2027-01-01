@@ -209,15 +209,28 @@ def private_import(page,base):
     page.wait_for_selector('#csv-saved')
     page.evaluate("selectPeriod('2024-04');go(1)")
     assert page.evaluate('cash(end)')==200
+    assert page.evaluate('latestBalance(ledger.periods.length-1).rows[0].cents')==20000
+    page.click('#import-now')
+    upload(EXTENDED+'\n'+line('2024-03-31','','Corriente','Informe','SALDO','CAJA','Cuenta','','95','EUR'))
+    assert page.input_value('select[data-balance]')=='manual'
+    page.select_option('select[data-balance]','csv')
+    page.click('#back')
+    page.evaluate("selectPeriod('2024-04');go(1)")
     groups=page.locator('.asset-block summary')
     assert groups.count()==3
     assert '110,00' in groups.nth(1).inner_text() and '10,00 %' in groups.nth(1).inner_text()
     assert '60,00' in groups.nth(2).inner_text() and '20,00 %' in groups.nth(2).inner_text()
+    page.select_option('#group-filter','listed')
+    assert groups.count()==1 and page.locator('.plot svg').count()==2
+    assert page.evaluate('investmentSeries(windowFor()).at(-1).market')==60
+    assert abs(page.evaluate('investmentSeries(windowFor()).at(-1).growth')-20)<0.001
+    page.select_option('#group-filter','')
     groups.first.click()
     assert page.locator('.asset-block[open]').count()==2
     page.get_by_label('Seleccionar Gestionada').check()
     page.get_by_label('Seleccionar Cotizado').check()
     assert '170,00' in page.inner_text('.kpi-cards')
+    assert abs(page.evaluate('investmentSeries(windowFor()).at(-1).growth')-13.33)<0.001
     page.get_by_role('button',name='Gestionada',exact=True).click()
     assert 'Cartera agregada' in page.inner_text('dialog[open]')
     page.keyboard.press('Escape')

@@ -666,7 +666,7 @@ def _panel_history(periods, movements):
                 market += value
             latent = value-cost if value is not None and qty else None
             opening = previous.get(isin,D(0))
-            profit = rate = None
+            profit = rate = base = None
             if value is not None and opening is not None:
                 profit = value-opening-inflows[isin]+outflows[isin]
                 base = opening+inflows[isin]
@@ -675,7 +675,7 @@ def _panel_history(periods, movements):
             meta=metadata[isin]
             funds.append(dict(isin=isin,asset=meta.get('clase','FONDO'),ticker=meta.get('ticker'),exchange=meta.get('mercado'),name=names[isin],units=format(qty,'f'),closed=not parts,
                               date=quote.get('date'),price=quote.get('price'),source=quote.get('source'),
-                              value=euros(value),net=euros(net[isin]),profit=euros(profit),rate=rate,
+                              value=euros(value),net=euros(net[isin]),base=euros(base),profit=euros(profit),rate=rate,
                               invested=euros(cost),average=euros(cost/qty if qty else None),
                               latent=euros(latent),latentRate=euros(100*latent/cost if cost and latent is not None else None),
                               sales=euros(sales[isin]),transfers=euros(transfers[isin]),

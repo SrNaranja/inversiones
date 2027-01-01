@@ -145,6 +145,16 @@ def long_example(p,url):
     scope.get_by_label('Desde').select_option(index=15)
     scope.get_by_label('Hasta').select_option(index=17)
     assert p.evaluate('windowFor().list.length')==3
+    dates=p.evaluate('windowFor().list.map(x=>x.month)')
+    for view in (1,4,10,0):
+        p.evaluate('i=>go(i)',view)
+        assert scope.get_by_label('Desde').input_value()==dates[0]
+        assert scope.get_by_label('Hasta').input_value()==dates[-1]
+        if view==1:
+            assert p.locator('.plot svg').count()==2
+    p.reload()
+    p.wait_for_selector('.month-change')
+    assert p.evaluate('windowFor().list.map(x=>x.month)')==dates
     scope.get_by_role('button',name='12M',exact=True).click()
     for width in [390,768,1440]:
         p.set_viewport_size(dict(width=width,height=850))

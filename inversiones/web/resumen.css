@@ -253,3 +253,8 @@ dialog .analysis-window button{padding:6px 8px}
 .quality{display:inline-block;font-size:13px;font-weight:600;color:#216b5a}
 .quality[data-state="Estimación"],.quality[data-state="Provisional"]{color:#315d80}
 .quality[data-state="Pendiente"],.quality[data-state="Revisar"]{color:#925300}
+.month-change summary{cursor:pointer;color:var(--wine);font-weight:600;font-size:14px}
+.month-change .footnote{margin:6px 0}
+.investment-filters{flex-wrap:wrap;gap:10px}
+.investment-filters label,.investment-filters select{max-width:100%;min-width:0}
+#growth-plot{margin-bottom:10px}

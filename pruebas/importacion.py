@@ -220,6 +220,40 @@ class Fondos(unittest.TestCase):
         _,bad=self.preview({'mov':self.mov[0]+'\n'+sale})
         self.assertTrue(bad['errors'])
 
+    def test_conflictos_de_saldos(self):
+        def call(**data):
+            return servidor.funds(self.db,data,private=True)
+        month='2024-01'
+        def edit(rev,cents):
+            servidor.state(self.db,dict(key='personal/'+month,revision=rev,
+                data=[dict(id=1,name='Caja',type='Corriente',cents=cents)]),private=True)
+        edit(0,10000)
+        files={k:v.replace('XX0000000010','ZZTEST000012').replace('XX0000000028','ZZTEST000020')
+               for k,v in self.files.items()}
+        first=dict(action='import',revision=0,files=files)
+        call(**first,confirm=call(**first)['token'],reviewed=True)
+        req=dict(action='import',revision=1,files=dict(mov='fecha;cuenta;saldo_eur;estado\n2024-01-31;Caja;120;Cierre'))
+        preview=call(**req)
+        self.assertEqual(preview['conflicts'][month]['csv'][0]['cents'],12000)
+        edit(1,12000)
+        with self.assertRaises(ValueError):
+            call(**req,confirm=preview['token'],useCSV=[month])
+        self.assertFalse(call(**req)['conflicts'])
+        call(**req,confirm=call(**req)['token'],reviewed=True)
+        def audit(rev):
+            return call(action='seal',history=True,revision=rev)['report'][0]
+        self.assertNotIn('Prevalecen los saldos manuales del mes',audit(2)['notes'])
+        edit(2,9900)
+        req['revision']=2
+        self.assertEqual(audit(2)['accounts'][0]['cents'],9900)
+        result=call(**req,confirm=call(**req)['token'],useCSV=[month],reviewed=True)
+        self.assertEqual(result['csvPriority'][month],3)
+        self.assertEqual(audit(3)['accounts'][0]['cents'],12000)
+        self.assertEqual(audit(3)['revision'],0)
+        undo=dict(action='undo',revision=3)
+        call(**undo,confirm=call(**undo)['token'],reviewed=True)
+        self.assertEqual(audit(4)['accounts'][0]['cents'],9900)
+
     def test_cierre_conjunto(self):
         def call(**data):
             return servidor.funds(self.db,data,private=True)

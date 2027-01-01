@@ -9,6 +9,7 @@ import os
 import sqlite3
 import shutil
 import importador
+from importador import imported_accounts, same_accounts
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timezone
 from urllib.request import build_opener, HTTPRedirectHandler, Request
@@ -319,21 +320,11 @@ def remember(conn,key,data):
     conn.execute('INSERT OR REPLACE INTO settings VALUES(?,?,?)',row)
 
 
-def imported_accounts(book):
-    balances={}
-    for item in book['extra']:
-        r=item['row']
-        if r['tipo']=='SALDO':
-            rows=balances.setdefault(r['fecha_operacion'][:7],[])
-            rows.append(dict(id=8000000000000+len(rows),name=r['fondo'],type=r['cartera'],
-                             cents=int(Decimal(r['precio'])*100)))
-    return balances
-
-
 def seal_history(conn,book,data):
     # La revisión de la cartera y la de cada cuenta se verifican bajo el mismo bloqueo.
     manual={key[9:]:(json.loads(body),rev) for key,body,rev in
-            conn.execute("SELECT key,body,revision FROM settings WHERE key LIKE 'personal/%'")}
+            conn.execute("SELECT key,body,revision FROM settings WHERE key LIKE 'personal/%'")
+            if book['csvPriority'].get(key[9:])!=rev}
     imported=imported_accounts(book)
     # Una cuenta con observaciones a ambos lados del hueco tendría un saldo interpolado.
     known={**imported,**{m:rows for m,(rows,_) in manual.items()}}
@@ -364,7 +355,7 @@ def seal_history(conn,book,data):
             names={(a['type'],a['name'].strip().casefold()) for a in accounts}
             if len(names)!=len(accounts):
                 errors.append('Cuenta repetida')
-            if rev and imported.get(month):
+            if rev and imported.get(month) and not same_accounts(accounts,imported[month]):
                 notes.append('Prevalecen los saldos manuales del mes')
             cash=sum(a['cents'] for a in accounts)
             entry=book['periods'][i]
@@ -402,6 +393,8 @@ def dashboard(conn,book):
         seal=json.loads(body)
         versions=book['versions'].get(month,[])
         account=conn.execute('SELECT revision FROM settings WHERE key=?',('personal/'+month,)).fetchone()
+        if account and book['csvPriority'].get(month)==account[0]:
+            account=None
         book['sealed'][month]=bool(versions and versions[0]['batch']==seal['batch'] and
                                    (account[0]==seal['accountRevision'] if account else
                                     seal['accountRevision']==0 and imported.get(month)==seal['accounts']))
@@ -412,6 +405,8 @@ def seal_month(conn,book,data,*,imported=None):
     month=data['month']
     entry=next((x for x in book['periods'] if x['month']==month),None)
     account=conn.execute('SELECT body,revision FROM settings WHERE key=?',('personal/'+month,)).fetchone()
+    if account and book['csvPriority'].get(month)==account[1]:
+        account=None
     if not account and imported is not None:
         account=(json.dumps(imported),0)
     if (not entry or month>=date.today().isoformat()[:7] or not account or entry['missing']
@@ -472,7 +467,7 @@ def funds(path, data=None, *, private=False):
                 dashboard(conn,book)
                 if data.get('history') is True:
                     return seal_history(conn,book,data)
-                return seal_month(conn,book,data)
+                return seal_month(conn,book,data,imported=imported_accounts(book).get(data['month']))
             saved=0
             failures={}
             for isin,(q,reason) in zip(codes,received):

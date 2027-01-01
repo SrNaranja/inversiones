@@ -148,7 +148,7 @@ async function startImports(){
   }
   const sourceDate=r=>r?.fecha_operacion||r?.fecha_vl
   const extendedHeader=';clase;ticker;mercado;cambio;neto_eur;aportado;rentabilidad'
-  const quoteLabel={ETC:'ETC',ETP:'ETP',SALDO:'Saldo bancario',VL:'Valor liquidativo',METAL:'Cartera Metal',ETF:'ETF',ACCION:'Acción',INDICE:'Índice',FX:'Cambio a EUR'}
+  const quoteLabel={ETC:'ETC',ETP:'ETP',SALDO:'Saldo bancario',VL:'Valor liquidativo',METAL:'Cartera gestionada',ETF:'ETF',ACCION:'Acción',INDICE:'Índice',FX:'Cambio a EUR'}
   const quoteAmount=r=>r.precio.replace('.',',')+(r.tipo==='FX'?' EUR por '+r.divisa:r.tipo==='INDICE'?' puntos': ' '+r.divisa)
   function reviewMessages(d){
     const groups=new Map()
@@ -174,7 +174,15 @@ async function startImports(){
       <summary>Datos pendientes · ${total} ${total===1?'valor liquidativo':'valores liquidativos'} en ${missing.length} ${missing.length===1?'mes':'meses'}</summary>
       <p>Puedes guardar los movimientos y completar los precios de cierre después. El precio de compra corresponde al día de la operación.</p>
       ${missing.map(p=>`<p><b>${name(p.month)}</b> · ${esc(p.missing.join(', '))}</p>`).join('')}</details>`:''
-    return errors+warnings+prices
+    const accounts=rows=>rows.map(a=>esc(a.name)+' ('+esc(a.type)+') · '+eur(a.cents/100)).join('<br>')||'Sin cuentas'
+    const choices=Object.entries(d.conflicts||{}).map(([m,c])=>`
+      <section><h3>Saldos distintos · ${name(m)}</h3>
+      <p>Selecciona el conjunto completo de cuentas para este mes. Revisa si falta alguna.</p>
+      <p><b>Manual · ${eur(c.manual.reduce((n,a)=>n+a.cents,0)/100)}</b><br>${accounts(c.manual)}</p>
+      <p><b>Importado · ${eur(c.csv.reduce((n,a)=>n+a.cents,0)/100)}</b><br>${accounts(c.csv)}</p>
+      <label>Saldos de ${name(m)} <select data-balance="${m}"><option value="manual">Mantener manuales</option>
+      <option value="csv">Usar importados</option></select></label></section>`).join('')
+    return errors+warnings+prices+choices
   }
   function monthlyReview(){
     const d=draft, rows=d.changes
@@ -204,7 +212,7 @@ async function startImports(){
       <div class="csv-kpis">${card('Movimientos nuevos',count)}${card('Ya guardados',duplicate)}${card('Compras nuevas',eur(incoming))}</div>
       ${reviewMessages(d)}
       ${prices?'<p>Precios y valoraciones nuevos o corregidos · '+prices+(p?.closing!=null?' · Cierre de inversiones '+eur(p.closing):provisional(p)?' · Valor provisional '+eur(p.partial):'')+'</p>':''}
-      ${rows.some(x=>x.source==='extra')?'<p class="dot-info">Se valoran activos con movimientos. Para cotizaciones en otra divisa incluye FX de la misma fecha. Los saldos manuales del mes tienen prioridad.</p>':''}
+      ${rows.some(x=>x.source==='extra')?'<p class="dot-info">Se valoran activos con movimientos. Para cotizaciones en otra divisa incluye FX de la misma fecha.</p>':''}
       ${!d.errors.length&&!d.canSave?'<p>Todos los datos están en el histórico. No se volverán a sumar.</p>':''}
       <ul class="dot-lines">${details}</ul>
       <div class="row csv-actions">
@@ -313,7 +321,8 @@ async function startImports(){
     try{
       if(action==='confirm'){
         const reviewed=!!find('#reviewed')?.checked
-        book=await request({...pending,confirm:draft.token,reviewed})
+        const useCSV=Array.from(root.querySelectorAll('select[data-balance]')).filter(el=>el.value==='csv').map(el=>el.dataset.balance)
+        book=await request({...pending,confirm:draft.token,reviewed,useCSV})
         const imported=pending.monthly?{count:draft.changes.filter(x=>x.status==='new'&&x.source==='mov').length,prices:draft.changes.filter(x=>x.source!=='mov'&&x.status!=='duplicate').length,
           month:sourceDate(draft.changes[0].row).slice(0,7)}:null
         const target=imported?.month||(pending.files?.mov&&!pending.monthly?null:draft.changed.at(-1))
@@ -346,7 +355,7 @@ async function startImports(){
     const rows=d.changes.map(x=>{
       const r=x.row
       const month=r?.tipo==='SALDO'&&r.fecha_operacion.slice(0,7)
-      const notice=month&&store['personal/'+month]?'Este mes usa los saldos manuales. El CSV queda como referencia.':''
+      const notice=month&&d.conflicts?.[month]?'Revisa la selección de saldos del mes.':''
       return [(month?'Saldo':labels[x.source]||'Otros cierres')+' · '+x.line,esc(r?.tipo==='SALDO'?r.fecha_operacion+' · '+r.fondo:r?.referencia||r?.fecha_vl||r?.['Fecha fiscal']||'—'),
         esc(r?.isin||'—'),x.source==='extra'&&r?quoteAmount(r):eur(r?.neto??r?.precio??r?.['Valor de mercado']),
         `<strong class="csv-${x.status}">${status[x.status]}</strong>`,
@@ -364,7 +373,7 @@ async function startImports(){
       ${d.undo?'<p>Se recuperará el estado anterior del histórico. Se conserva el registro de los lotes.</p>':
         `<div class="csv-kpis">${card('Nuevas',n('new'))}${card('Duplicadas',n('duplicate'))}${card('Correcciones',n('correction'))}${card('Nuevas con avisos',flagged)}${card('Líneas con error',n('error'))}</div>`}
       ${reviewMessages(d)}
-      ${d.changes.some(x=>x.row?.tipo==='SALDO')?'<p>Los meses editados a mano conservan sus saldos. Si faltan otras cuentas, el patrimonio de ese mes será parcial.</p>':''}
+      ${d.changes.some(x=>x.row?.tipo==='SALDO')?'<p>Si faltan otras cuentas, el patrimonio de ese mes será parcial.</p>':''}
       ${d.errors.length?'':balances.length?grid(['Mes','Anterior','Nuevo cierre','Variación','Entradas','Salidas','Resultado','Acumulado'],balances):
          `<p>${d.canSave?'Sin cambios de valoración.':'Sin novedades. Las filas duplicadas se omiten.'}</p>`}
       ${rows.length?`<details ${d.errors.length?'open':''}><summary>Revisar líneas (${rows.length})</summary>${grid(['Origen · línea','Referencia / fecha','ISIN','Importe / VL','Estado','Observaciones'],rows)}</details>`:''}

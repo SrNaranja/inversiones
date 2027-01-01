@@ -162,11 +162,12 @@ async function copyReport(b){
 }
 function evolution(){
   const total=page===4||page===0
-  const labels=total?['Total financiero','Inversiones']:['Valor de cartera',ledger?'Capital neto':'Capital aportado']
+  const labels=ledger&&page===1?['Valor de mercado','Capital invertido']:total?['Total financiero','Inversiones']:['Valor de cartera',ledger?'Capital neto':'Capital aportado']
   return `<section><div class="row"><h2>${total?'Evolución patrimonial':'Capital y valoración'}</h2>
-    ${ledger&&[0,10].includes(page)?'':`<div class="ranges">${[3,6,12,24].map(r=>`<button aria-pressed="${r===range}" class="${r===range?'on':''}" onclick="range=${r};render()">${({3:'3M',6:'6M',12:'1A',24:'Todo'})[r]}</button>`).join('')}</div>`}</div>
+    ${ledger&&[0,1,4,10].includes(page)?'':`<div class="ranges">${[3,6,12,24].map(r=>`<button aria-pressed="${r===range}" class="${r===range?'on':''}" onclick="range=${r};render()">${({3:'3M',6:'6M',12:'1A',24:'Todo'})[r]}</button>`).join('')}</div>`}</div>
     <div class="plot" tabindex="0" aria-label="Evolución mensual. Usa las flechas para consultar valores"></div>
-    <div class="legend"><span>${labels[0]}</span><span>${labels[1]}</span></div></section>`
+    <div class="legend"><span>${labels[0]}</span><span>${labels[1]}</span></div>
+    ${ledger?'<p class="footnote">La línea gris discontinua muestra '+labels[1].toLowerCase()+'. El último tramo punteado indica una estimación del mes en curso.</p>':''}</section>`
 }
 function inspectBar(t){
  $('.readout').textContent=date(t)+' · '+signed(result(t))+' · '+signedRate(rentabilidadCartera(t))
